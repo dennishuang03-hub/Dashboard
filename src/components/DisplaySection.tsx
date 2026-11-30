@@ -21,6 +21,9 @@ import { HBarChart } from './Charts'
 import type { HBar } from './Charts'
 import BtnIcon from './BtnIcon'
 import ExportButtons from './ExportButtons'
+import RowSheet, { BreakName } from './RowSheet'
+import { isOwnTap, isPhoneView } from '../lib/phone'
+import type { SheetGroup } from './RowSheet'
 import MultiSelect from './MultiSelect'
 import type { MsOption } from './MultiSelect'
 import Zh from './Zh'
@@ -650,6 +653,35 @@ export default function DisplaySection({
   const rowCount = items.filter((it) => it.kind === 'row').length
   const shownRows = shownItems.filter((it) => it.kind === 'row').length
 
+  /* phone: the whole row in a panel, grouped under the sheet's own bands — see RowSheet */
+  const [sheetKey, setSheetKey] = useState<string | null>(null)
+  const sheetRow = sheetKey ? report.rows.find((r) => r.key === sheetKey) ?? null : null
+  const sheetGroups = (r: DisplayRow): SheetGroup[] => {
+    const live = isActive(r, kpi)
+    const groups: SheetGroup[] = []
+    for (const c of visCols) {
+      const title = report.groups.find((g) => g.id === c.group)?.label ?? ''
+      let g = groups.find((x) => x.title === title)
+      if (!g) groups.push(g = { title, items: [] })
+      const v = r.vals[c.id]
+      const label = c.label || c.id
+      if (v == null) { g.items.push({ label, value: '—', tone: 'off' }); continue }
+      if (c.kind === 'int') { g.items.push({ label, value: fmtInt(v) }); continue }
+      if (c.kind === 'delta') {
+        const tone = !live || c.plain ? '' : dCls(v) === 'up' ? 'ok' : dCls(v) === 'down' ? 'bad' : ''
+        g.items.push({ label, value: live ? `${fmtPp(v)} pp` : '—', tone })
+        continue
+      }
+      const t = targetOf(r)
+      g.items.push({
+        label, value: `${fmtPct(v)}%`,
+        tone: !c.scored ? '' : !live ? 'off' : meets(v, t) ? 'ok' : 'bad',
+        hint: c.scored ? `Target ${GE} ${fmtPct(t)}%` : undefined,
+      })
+    }
+    return groups
+  }
+
   return (
     <div className="dpsection dxsection">
       <div className="dphead">
@@ -851,6 +883,7 @@ export default function DisplaySection({
         </div>
 
         <div className="body" style={{ padding: 0 }}>
+          <div className="dptaphint">👆 Ketuk baris untuk melihat semua angka DP/CP itu</div>
           <div className="dpscroll">
             <table className="dpgrid dxgrid">
               <thead>
@@ -927,10 +960,13 @@ export default function DisplaySection({
                   const st = statusOf(r)
                   const live = isActive(r, kpi)
                   return (
-                      <tr key={r.key} className={st === 'idle' ? 'k-closed' : ''}>
+                      <tr
+                        key={r.key} className={st === 'idle' ? 'k-closed' : ''}
+                        onClick={(e) => { if (isPhoneView() && !isOwnTap(e)) setSheetKey(r.key) }}
+                      >
                         <td className="sticky dpcell" title={r.code ? `${r.dp} · ${r.code}` : r.dp}>
-                          <span className="dpname">
-                            <span className="dptext">{r.dp}</span>
+                          <span className="dpname dpid">
+                            <span className="dptext"><BreakName name={r.dp} /></span>
                             {/* the site's own code, as on the DP/CP page — unless
                                 the name already is the code */}
                             {r.code && r.code.toUpperCase() !== r.dp.toUpperCase() && (
@@ -1007,6 +1043,26 @@ export default function DisplaySection({
         {' '}dihitung hari itu — disembunyikan; centang di baris RM atau di atas tabel untuk
         {' '}menampilkannya. Kolom <b>Perbandingan</b> dalam poin persentase.
       </div>
+
+      {sheetRow && (
+        <RowSheet
+          title={sheetRow.dp}
+          code={sheetRow.code && sheetRow.code.toUpperCase() !== sheetRow.dp.toUpperCase() ? sheetRow.code : undefined}
+          sub={[
+            sheetRow.agent,
+            sheetRow.rm ? `RM · ${sheetRow.rm}` : '',
+            sheetRow.spv ? `SPV · ${sheetRow.spv}` : '',
+            dayLabel,
+          ]}
+          badges={(
+            <span className={STATUS_BADGE[statusOf(sheetRow)]}>
+              {STATUS_LABEL[statusOf(sheetRow)]} · {kpi.label}
+            </span>
+          )}
+          groups={sheetGroups(sheetRow)}
+          onClose={() => setSheetKey(null)}
+        />
+      )}
     </div>
   )
 }

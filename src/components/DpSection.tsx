@@ -33,6 +33,9 @@ import type { BizModel, DateSlot, DpKind, DpRow, DpStatus, Kpi, Model } from '..
 import { BarChart, HBarChart } from './Charts'
 import type { HBar } from './Charts'
 import BtnIcon from './BtnIcon'
+import RowSheet, { BreakName } from './RowSheet'
+import { isOwnTap, isPhoneView } from '../lib/phone'
+import type { SheetGroup } from './RowSheet'
 import ExportButtons from './ExportButtons'
 import MultiSelect from './MultiSelect'
 import SingleSelect from './SingleSelect'
@@ -1057,9 +1060,35 @@ export default function DpSection({
     showSpv ? dp.supervisor : '',
   ].filter(Boolean).join(' · ')
 
+  /* ---------------------------------------------- phone: the row as a panel */
+
+  const [sheetKey, setSheetKey] = useState<string | null>(null)
+  const sheetRow = sheetKey ? scored.find((s) => s.dp.key === sheetKey) ?? null : null
+  const sheetGroups = (s: Scored): SheetGroup[] => {
+    const groups: SheetGroup[] = []
+    for (const k of catKpis) {
+      const title = sectionOf(k.label)?.label ?? 'Lainnya'
+      let g = groups.find((x) => x.title === title)
+      if (!g) groups.push(g = { title, items: [] })
+      const v = cell(s, k)
+      const t = dpTargetFor(s.dp, k)
+      const goal = `Target ${k.lowerBetter ? '≤' : '≥'} ${t.toFixed(2)}%`
+      if (v == null) { g.items.push({ label: k.label, value: '—', tone: 'off', hint: goal }); continue }
+      const structural = s.kind === 'delivery' && v === 0
+      const ok = k.lowerBetter ? v <= t : v >= t
+      g.items.push({
+        label: `${k.label}${isScored(k.label) ? '' : ' *'}`,
+        value: `${v.toFixed(2)}%`,
+        tone: !isRankable(s.kind) || structural ? 'off' : ok ? 'ok' : 'bad',
+        hint: structural ? 'Tidak dijalankan DP Delivery' : isScored(k.label) ? goal : `${goal} · tidak dinilai`,
+      })
+    }
+    return groups
+  }
+
   /* a plain function, not a nested component: React would remount a component
      declared inside render on every keystroke and the select would lose focus */
-  const catSelect = (cur: string, onChange: (v: string) => void, id: string) => (
+  const catSelect =(cur: string, onChange: (v: string) => void, id: string) => (
     <select
       className="hsel" value={cur} aria-label={`Kategori yang ditampilkan pada ${id}`}
       onChange={(e) => onChange(e.target.value)}
@@ -1440,6 +1469,7 @@ export default function DpSection({
         )}
 
         <div className="body" style={{ padding: 0 }}>
+          <div className="dptaphint">👆 Ketuk baris untuk melihat semua angka DP/CP itu</div>
           <div className="dpscroll">
             <table className="dpgrid">
               <thead>
@@ -1525,6 +1555,8 @@ export default function DpSection({
                   <tr
                     key={s.dp.key}
                     className={`k-${dpKindClass(s.kind)}${picked.has(s.dp.key) ? ' picked' : ''}`}
+                    /* phone only: the whole row in a panel — see RowSheet */
+                    onClick={(e) => { if (isPhoneView() && !isOwnTap(e)) setSheetKey(s.dp.key) }}
                   >
                     {/*
                       The flex layout lives on the span inside, not on the cell.
@@ -1567,13 +1599,17 @@ export default function DpSection({
                           {BIZ_MODEL_TAG[s.dp.bizModel]}
                         </span>
                         )}
-                        <span className="dptext">{s.dp.label}</span>
+                        {/* name and code as one block: a column on a phone, invisible
+                            (display:contents) on a desktop */}
+                        <span className="dpid">
+                        <span className="dptext"><BreakName name={s.dp.label} /></span>
                         {/* The site’s own code, beside the name rather than in a
                             column of its own: it is an identifier you match against
                             another system once you have already found the row, not a
                             figure you scan down — a column would cost the indicators
                             width on every row to say the same thing louder. */}
                         {codeOf(s.dp) && <span className="dpcode">{codeOf(s.dp)}</span>}
+                        </span>
                       </span>
                       {/* Agent and supervisor, folded into the pinned cell — shown
                           only on a phone, where their own columns below are
@@ -1708,6 +1744,31 @@ export default function DpSection({
         diperingkat ia akan menguasai daftar terburuk setiap hari tanpa memberi informasi apa pun.
         Semuanya tetap muncul di daftar di atas agar tidak ada yang hilang diam-diam.
       </div>
+
+      {sheetRow && (
+        <RowSheet
+          title={sheetRow.dp.label}
+          code={codeOf(sheetRow.dp) || undefined}
+          sub={[
+            sheetRow.dp.agentLabel,
+            sheetRow.dp.regionalManager ? `RM · ${sheetRow.dp.regionalManager}` : '',
+            sheetRow.dp.supervisor ? `SPV · ${sheetRow.dp.supervisor}` : '',
+            mode === 'mtd' ? 'Pencapaian bulan ini' : dayLabel,
+          ]}
+          badges={(
+            <>
+              <span className={`sbadge ${dpKindClass(sheetRow.kind)}`}>{DP_KIND_LABEL[sheetRow.kind]}</span>
+              {sheetRow.status && (
+                <span className={`stbadge ${sheetRow.status}`}>
+                  {DP_STATUS_LABEL[sheetRow.status]} · {sheetRow.onTarget}/{sheetRow.scored}
+                </span>
+              )}
+            </>
+          )}
+          groups={sheetGroups(sheetRow)}
+          onClose={() => setSheetKey(null)}
+        />
+      )}
     </div>
   )
 }
