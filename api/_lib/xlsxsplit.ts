@@ -261,6 +261,18 @@ function sheetParts(entries: Entry[]): Map<string, string> | null {
 }
 
 /**
+ * Whether a tab goes out in `part`. The one decision both the zip-level split
+ * below and the per-agent copy (agentScope.ts) make, so the two cannot drift.
+ */
+export function tabInPart(name: string, part: ReportPart): boolean {
+  if (OTPU_TAB_RE.test(name)) return false
+  if (part === 'full' || part === 'daily') return true
+  if (WORKING_TAB_RE.test(name)) return false
+  if (part === 'boot') return !isLazyTab(name)
+  return isLazyTab(name)
+}
+
+/**
  * The requested part of `bytes`, and which part that turned out to be — `full`
  * when the split was not safe to make and the original bytes went out instead,
  * so the dashboard knows it already has everything and fetches nothing more.
@@ -284,12 +296,7 @@ export function splitWorkbook(bytes: Buffer, part: ReportPart): { body: Buffer; 
      part and every rel go in every part, and together they are a fraction of
      any of them. */
   const drop = new Set<string>()
-  for (const [name, path] of parts) {
-    if (OTPU_TAB_RE.test(name)) drop.add(path)
-    else if (part !== 'daily' && WORKING_TAB_RE.test(name)) drop.add(path)
-    else if (part === 'boot' && isLazyTab(name)) drop.add(path)
-    else if (part === 'extra' && !isLazyTab(name)) drop.add(path)
-  }
+  for (const [name, path] of parts) if (!tabInPart(name, part)) drop.add(path)
   /* The cached copies of the other workbooks this one links to. Nothing here
      reads them, and they are a few hundred kilobytes of every download. */
   if (part !== 'daily') {

@@ -89,10 +89,74 @@ const args = process.argv.slice(2)
 
 if (args.includes('--help') || args.includes('-h')) {
   console.log(`
-  Usage: node scripts/hash-password.mjs [--generate]
+  Usage: node scripts/hash-password.mjs [--generate | --agents [NAME …]]
 
-    (no flags)   type your own password, hidden
-    --generate   invent a strong password, show it once, hash it
+    (no flags)        HQ account: type your own password, hidden
+    --generate        HQ account: invent a strong password, show it once
+    --agents          the 10 agent accounts: a password each, shown once, and
+                      the whole AUTH_AGENT_ACCOUNTS value to paste into Vercel
+    --agents BEKASI   only the agents named (to reset one or two passwords);
+                      prints just their entries, to replace in the list
+`)
+  process.exit(0)
+}
+
+/* Must stay in step with AGENTS in api/_lib/agents.ts. */
+const AGENTS = [
+  'TANGERANG', 'BEKASI', 'BOGOR', 'DEPOK', 'BANDUNG',
+  'SEMARANG', 'YOGYAKARTA', 'SURABAYA', 'BALI', 'JAKARTA',
+]
+
+if (args.includes('--agents')) {
+  const named = args.filter((a) => !a.startsWith('--')).map((a) => a.toUpperCase())
+  const unknown = named.filter((a) => !AGENTS.includes(a))
+  if (unknown.length) {
+    console.error(`
+  ✗ Agen tidak dikenal: ${unknown.join(', ')}. Pilihan: ${AGENTS.join(', ')}
+`)
+    process.exit(1)
+  }
+  const which = named.length ? named : AGENTS
+  console.log('\n  J&T Dashboard — akun agen\n')
+  process.stdout.write(`  Menghitung scrypt untuk ${which.length} akun… `)
+  const rows = []
+  for (const agent of which) {
+    /* 16 characters (~96 bits): strong, and still typeable on a phone */
+    const password = randomBytes(12).toString('base64url')
+    rows.push({ user: agent.toLowerCase(), agent, password, hash: await hashPassword(password) })
+  }
+  process.stdout.write('selesai.\n')
+
+  console.log(`
+  ────────────────────────────────────────────────────────────────
+  1. Kirim ke tiap agen — HANYA DITAMPILKAN SEKALI, simpan sekarang
+  ────────────────────────────────────────────────────────────────
+`)
+  for (const r of rows) console.log(`  ${r.agent.padEnd(11)} username: ${r.user.padEnd(11)} password: ${r.password}`)
+
+  const entries = rows.map(({ user, hash, agent }) => JSON.stringify({ user, hash, agent }))
+  if (named.length) {
+    console.log(`
+  ────────────────────────────────────────────────────────────────
+  2. Di Vercel → AUTH_AGENT_ACCOUNTS → Edit: ganti entri agen ini
+     (cari "user":"${rows[0].user}" …) dengan baris berikut, lalu Redeploy
+  ────────────────────────────────────────────────────────────────
+`)
+    for (const e of entries) console.log(`  ${e}
+`)
+  } else {
+    console.log(`
+  ────────────────────────────────────────────────────────────────
+  2. Vercel → Settings → Environment Variables → tambah variabel:
+     AUTH_AGENT_ACCOUNTS  (Production, Preview, Development), lalu Redeploy
+  ────────────────────────────────────────────────────────────────
+
+  AUTH_AGENT_ACCOUNTS
+  [${entries.join(',')}]
+`)
+  }
+  console.log(`  · Akun agen hanya melihat data agennya sendiri.
+  · Jangan commit nilai-nilai ini ke Git.
 `)
   process.exit(0)
 }

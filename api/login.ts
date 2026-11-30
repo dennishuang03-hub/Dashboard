@@ -6,8 +6,10 @@
  * any hint about which half of the pair was wrong.
  */
 import {
-  issueSession, readEnv, safeEqual, sessionCookie, verifyPassword, SESSION_TTL_S,
+  issueSession, readAgentAccounts, readEnv, safeEqual, sessionCookie, verifyPassword, SESSION_TTL_S,
 } from './_lib/auth.js'
+import type { Role } from './_lib/auth.js'
+import { AGENT_SET } from './_lib/agents.js'
 import {
   BAD_CREDENTIALS, clientKey, json, lockedFor, noteFailure, noteSuccess, originAllowed,
 } from './_lib/guard.js'
@@ -77,25 +79,38 @@ async function login(req: Request): Promise<Response> {
     return settle(started, json({ error: BAD_CREDENTIALS }, 401))
   }
 
-  /* Both checks always run. Short-circuiting on a bad username would skip
-     scrypt and hand back the timing difference the FLOOR is there to hide. */
-  const userOk = safeEqual(username.trim(), env.env.username)
-  const passOk = await verifyPassword(password, env.env.passwordHash)
+  /*
+   * Which account the username names: the HQ account (sees every agent) or one
+   * of the agent accounts (sees only its own — the data route filters on the
+   * session's `a`). Agent usernames ignore case; the HQ one is exact, as before.
+   *
+   * Every comparison runs and exactly one scrypt runs, whoever is asking — an
+   * unknown username is checked against the HQ hash and then refused — so the
+   * response time says nothing about which usernames exist.
+   */
+  const name = username.trim()
+  let match: { user: string; hash: string; role: Role; agent: string | null } | null = null
+  if (safeEqual(name, env.env.username)) {
+    match = { user: env.env.username, hash: env.env.passwordHash, role: 'team', agent: null }
+  }
+  for (const a of readAgentAccounts(AGENT_SET, env.env.username)) {
+    if (safeEqual(name.toLowerCase(), a.user.toLowerCase()) && !match) {
+      match = { user: a.user, hash: a.hash, role: 'agent', agent: a.agent }
+    }
+  }
+  const passOk = await verifyPassword(password, match?.hash ?? env.env.passwordHash)
 
-  if (!userOk || !passOk) {
+  if (!match || !passOk) {
     noteFailure(who)
     return settle(started, json({ error: BAD_CREDENTIALS }, 401))
   }
 
   noteSuccess(who)
 
-  /* One account for now. `role` and `agent` are already carried in the token so
-     that adding per-agent logins later is a change to this line and to the data
-     route's filter — not a redesign of the session format. */
-  const token = issueSession({ u: env.env.username, r: 'team', a: null }, env.env.secret)
+  const token = issueSession({ u: match.user, r: match.role, a: match.agent }, env.env.secret)
 
   return settle(started, json(
-    { user: env.env.username, role: 'team', agent: null, expiresIn: SESSION_TTL_S },
+    { user: match.user, role: match.role, agent: match.agent, expiresIn: SESSION_TTL_S },
     200,
     { 'Set-Cookie': sessionCookie(token, SESSION_TTL_S) },
   ))

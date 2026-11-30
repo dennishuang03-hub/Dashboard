@@ -201,6 +201,10 @@ export default function Dashboard({
   const [fileName, setFileName] = useState('')
   const [err, setErr] = useState('')
   const [agentKey, setAgentKey] = useState('TOTAL')
+  /* An agent account ("TANGERANG"): the server sends it only that agent's
+     rows, and the page stays on that agent — no "SEMUA AGEN", no switching.
+     null for the HQ account, which sees every agent. */
+  const lockedAgent = who.role === 'agent' && who.agent ? who.agent.toUpperCase() : null
   const [dateIdx, setDateIdx] = useState(0)
   const [hot, setHot] = useState(false)
   // true while the report is in flight, so the drop zone does not flash up for a
@@ -297,7 +301,11 @@ export default function Dashboard({
       setRmDp(undefined)
       setRmDpWanted(false)
       setFileName(name)
-      setAgentKey('TOTAL')
+      /* an agent login opens on its own agent — the only one its copy of the
+         report holds (the server removed the rest) — never on "SEMUA AGEN" */
+      setAgentKey(lockedAgent
+        ? (mdl.rows.find((r) => r.label.toUpperCase() === lockedAgent)?.key ?? mdl.rows[0]?.key ?? 'TOTAL')
+        : 'TOTAL')
       setDateIdx(Math.max(0, mdl.dates.length - 1))
       setErr('')
     } catch (ex) {
@@ -312,7 +320,7 @@ export default function Dashboard({
       setRmDpWanted(false)
       setErr((ex as Error).message)
     }
-  }, [])
+  }, [lockedAgent])
 
   /**
    * Read a Display tab the first time its page is opened.
@@ -742,7 +750,9 @@ export default function Dashboard({
                 remembers. It sits inside the top bar, so it is also carried into
                 every PNG and PDF export — a screenshot that leaves the dashboard
                 takes its own handling instruction with it. */}
-            <span className="hqtag">Khusus Tim Internal HQ<Zh>仅限总部内部团队</Zh></span>
+            {lockedAgent
+              ? <span className="hqtag">Khusus Agen {lockedAgent}<Zh>{`${agentZh(lockedAgent)} 代理区专用`}</Zh></span>
+              : <span className="hqtag">Khusus Tim Internal HQ<Zh>仅限总部内部团队</Zh></span>}
             <br />
             Wilayah: <b>{model.region}</b> &nbsp;|&nbsp; Agen: <b>{current.label}<Zh>{agentZh(current.label)}</Zh></b>
             &nbsp;|&nbsp; Tanggal: <b>{todayLabel}</b>
@@ -775,8 +785,11 @@ export default function Dashboard({
         {/* The RM page has its own regional filter — RMs are not agents. */}
         {!onRm && (
         <Field label={`Agen · 代理区 — ${model.region}`}>
-          <select className="agentsel" value={agentKey} onChange={(e) => setAgentKey(e.target.value)}>
-            <option value="TOTAL">SEMUA AGEN ({model.rows.length})</option>
+          <select
+            className="agentsel" value={agentKey} onChange={(e) => setAgentKey(e.target.value)}
+            disabled={!!lockedAgent} title={lockedAgent ? 'Akun ini hanya dapat melihat agennya sendiri' : undefined}
+          >
+            {!lockedAgent && <option value="TOTAL">SEMUA AGEN ({model.rows.length})</option>}
             {/* a plain string, not <Zh> — an <option> renders text only */}
             {model.rows.map((r) => (
               <option key={r.key} value={r.key}>

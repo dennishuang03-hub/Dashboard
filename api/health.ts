@@ -31,6 +31,20 @@ function describeSecret(name: string): string {
   return `set (${v.length} chars)`
 }
 
+/** How many agent logins the variable holds, and for which agents — never a hash. */
+function describeAgents(): string {
+  const raw = process.env.AUTH_AGENT_ACCOUNTS
+  if (raw === undefined || raw.trim() === '') return 'not set (only the HQ account can sign in)'
+  try {
+    const list = JSON.parse(raw) as { agent?: unknown }[]
+    if (!Array.isArray(list)) return 'INVALID - must be a JSON list'
+    const agents = list.map((e) => String(e?.agent ?? '?')).join(', ')
+    return `${list.length} account(s): ${agents}`
+  } catch {
+    return 'INVALID JSON - agent logins are off'
+  }
+}
+
 async function health(req: Request): Promise<Response> {
   const errors: string[] = []
 
@@ -41,6 +55,7 @@ async function health(req: Request): Promise<Response> {
     AUTH_USERNAME: process.env.AUTH_USERNAME ? `"${process.env.AUTH_USERNAME}"` : 'MISSING',
     AUTH_PASSWORD_HASH: describeSecret('AUTH_PASSWORD_HASH'),
     SESSION_SECRET: describeSecret('SESSION_SECRET'),
+    AUTH_AGENT_ACCOUNTS: describeAgents(),
   }
 
   const hash = process.env.AUTH_PASSWORD_HASH ?? ''

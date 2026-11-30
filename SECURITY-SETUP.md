@@ -117,8 +117,9 @@ The specific measures:
 
 Worth being straight about.
 
-- **A shared password.** One account, one password, everyone who has it sees
-  everything. When someone leaves the team, rotate it (step 1 and 2 again).
+- **A shared password.** The HQ account is one password, and everyone who has
+  it sees everything. When someone leaves the team, rotate it (step 1 and 2
+  again). Agent accounts are shared within each agent the same way.
 - **Brute force from many IPs.** The rate limiter lives in each serverless
   instance's memory, so it is neither shared nor durable — an attacker who
   reconnects enough will meet a fresh instance. scrypt's cost is the real
@@ -131,24 +132,57 @@ Worth being straight about.
 
 ---
 
-## Adding the ten agent accounts later
+## Agent accounts (one per agent)
 
-The pieces are already in place for it, which is why the session token carries a
-`role` and an `agent` field it does not yet need.
+Besides the HQ account above, each of the ten agents can have its own login. An
+agent login sees **only its own agent**: its own Data Agen figures, its own
+DP/CP, its own rows in every submenu, and its own RMs on Pencapaian RM — no
+other agent, no Jawa-Bali totals, no comparison between agents.
 
-1. Replace the single `AUTH_USERNAME` / `AUTH_PASSWORD_HASH` pair with a small
-   table of accounts — one hash and one Kode Agent each. At eleven accounts a
-   JSON environment variable is still reasonable; beyond that, use a database.
-2. In `api/login.ts`, look the user up in that table and issue
-   `{ r: 'agent', a: 'AGENT12' }` instead of `{ r: 'team', a: null }`.
-3. In `api/report.ts`, at the marked comment: when `session.a` is set, open the
-   workbook **on the server**, drop every row belonging to another agent, and
-   send back only what remains.
+### Create them
 
-Step 3 is the one that matters. Filtering in the browser instead would mean
-sending all ten agents' numbers to all ten agents and asking the page not to draw
-nine of them — which is not a restriction, just a rendering choice the viewer can
-undo in the developer console.
+```bash
+npm run secrets -- --agents
+```
+
+It makes a username and a strong password for every agent (`tangerang`,
+`bekasi`, … `jakarta`), shows each password **once**, and prints one value to
+paste into Vercel:
+
+| Variable | What it is |
+|---|---|
+| `AUTH_AGENT_ACCOUNTS` | the `[{"user":…,"hash":…,"agent":…}, …]` line it prints |
+
+Add it under Production, Preview and Development, then **Redeploy**. Send each
+agent their own username and password. The HQ variables (`AUTH_USERNAME`,
+`AUTH_PASSWORD_HASH`, `SESSION_SECRET`) stay as they are.
+
+### Reset one agent's password
+
+```bash
+npm run secrets -- --agents BEKASI
+```
+
+It prints a new password and one `{"user":"bekasi",…}` entry. In Vercel, edit
+`AUTH_AGENT_ACCOUNTS`, replace the old `"user":"bekasi"` entry with the new
+one, and Redeploy.
+
+### Remove an agent's access
+
+Delete its entry from `AUTH_AGENT_ACCOUNTS` and Redeploy. Anyone signed in with
+it is signed out on their next click — the server checks the account still
+exists on every request, not only at login.
+
+### How it works
+
+The filtering happens **on the server** (`api/_lib/agentScope.ts`). For an agent
+session, `/api/report` builds a copy of the workbook with every other agent's
+rows and every total row removed, and sends only that. Hiding the rest in the
+browser would not be a restriction — the numbers would still have been sent,
+and anyone can open the browser's Network tab. A tab the server cannot filter
+(no Agent / Regional column) is left out of the agent's copy entirely.
+
+To preview an agent's view locally: `DEV_AGENT=BEKASI npm run dev`.
 
 ---
 

@@ -16,7 +16,8 @@
  * time. `tsconfig.api.json` uses `moduleResolution: nodenext`, which makes the
  * compiler enforce this rather than let it fail silently in production again.
  */
-import { readEnv, readCookie, readSession, SESSION_COOKIE } from './auth.js'
+import { readAgentAccounts, readEnv, readCookie, readSession, SESSION_COOKIE } from './auth.js'
+import { AGENT_SET } from './agents.js'
 import type { Session } from './auth.js'
 
 /* ------------------------------------------------------------- responses */
@@ -178,7 +179,16 @@ export function requireSession(req: Request): Guard {
 
   const token = readCookie(req.headers.get('cookie'), SESSION_COOKIE)
   const session = readSession(token, env.env.secret)
-  if (!session) {
+  /*
+   * A signed token is not enough on its own: the account behind it must still
+   * exist as it did when the token was issued. Removing an agent's entry from
+   * AUTH_AGENT_ACCOUNTS (or renaming the HQ account) then ends that session on
+   * its next request, instead of up to an hour later when the token expires.
+   */
+  const current = session && (session.r === 'team'
+    ? session.u === env.env.username && session.a == null
+    : readAgentAccounts(AGENT_SET, env.env.username).some((a) => a.user === session.u && a.agent === session.a))
+  if (!session || !current) {
     return {
       ok: false,
       response: json({ error: 'Sesi tidak valid atau sudah berakhir.' }, 401),

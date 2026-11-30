@@ -43,8 +43,6 @@ interface Batch {
   period: RmPeriod
   /** the folder inside the ZIP, and the ZIP's own name */
   folder: string
-  /** "Unduh & Kirim ke Group": keep the pictures per agent for the share sheet too */
-  send: boolean
 }
 
 const fmt = (v: number | null) => (v == null ? '—' : `${v.toFixed(2)}%`)
@@ -81,7 +79,13 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
   const rep = period ? reports[period]! : null
 
   const [q, setQ] = useState('')
-  const [region, setRegion] = useState('')
+  const [regionPick, setRegion] = useState('')
+  /* An agent login's copy of the report holds one region and no Jawa-Bali
+     total (the server removed both — see api/_lib/agentScope.ts). The page then
+     stays on that region: its own total heads the page and the filter has
+     nothing else to offer. */
+  const soloRegion = rep && !rep.total && rep.regions.length === 1 ? rep.regions[0] : ''
+  const region = soloRegion || regionPick
   const [status, setStatus] = useState<StatusKey>('')
   const [sort, setSort] = useState<SortKey>('sheet')
 
@@ -133,7 +137,7 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
   const [batchOpen, setBatchOpen] = useState(false)
   const [batch, setBatch] = useState<Batch | null>(null)
   const [result, setResult] = useState<BatchResult | null>(null)
-  const shots = useRef<{ name: string; file: string; agent: string; data: Blob }[]>([])
+  const shots = useRef<{ name: string; data: Blob }[]>([])
   const failed = useRef<string[]>([])
   const stopped = useRef(false)
 
@@ -144,7 +148,7 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
       const data = await capturePng(el, 'shoot-rmd')
       const n = String(batch.i + 1).padStart(String(batch.rows.length).length, '0')
       const file = `${n} ${clean(row.rm)} - ${clean(row.region)}.png`
-      shots.current.push({ name: `${batch.folder}/${file}`, file, agent: row.region, data })
+      shots.current.push({ name: `${batch.folder}/${file}`, data })
     } catch {
       failed.current.push(row.rm)
     }
@@ -156,15 +160,9 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
     const done = shots.current
     shots.current = []
     const zip = `${batch.folder}.zip`
-    /* sending: the pictures per agent, in sheet order — each agent has its own
-       group — and no ZIP; downloading: the ZIP and nothing else */
-    const groups = batch.send ? [...done.reduce((m, x) => {
-      m.set(x.agent, [...(m.get(x.agent) ?? []), new File([x.data], x.file, { type: 'image/png' })])
-      return m
-    }, new Map<string, File[]>())].map(([agent, files]) => ({ agent, files })) : undefined
-    const base = { ok: done.length, failed: [...failed.current], zip: done.length && !batch.send ? zip : '', groups }
+    const base = { ok: done.length, failed: [...failed.current], zip: done.length ? zip : '' }
     try {
-      if (done.length && !batch.send) saveBlob(await zipStore(done), zip)
+      if (done.length) saveBlob(await zipStore(done), zip)
       setResult(base)
     } catch (ex) {
       setResult({ ...base, ok: 0, zip: '', error: (ex as Error).message })
@@ -189,11 +187,11 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
   const head: RmRow | null = region ? rep.regionTotals[region] ?? null : rep.total
   const scope = region ? `${region}` : 'Jawa-Bali'
   const cmpLabel = period === 'harian' ? 'vs H-1' : period === 'mingguan' ? 'vs minggu lalu' : ''
-  const anyFilter = !!(q || region || status || sort !== 'sheet')
+  const anyFilter = !!(q || (region && !soloRegion) || status || sort !== 'sheet')
   const reset = () => { setQ(''); setRegion(''); setStatus(''); setSort('sheet') }
   const periodName = RM_PERIODS.find((p) => p.id === period)?.label ?? ''
 
-  const startBatch = (keys: string[], send: boolean) => {
+  const startBatch = (keys: string[]) => {
     if (!period || !keys.length || batch) return
     const pick = new Set(keys)
     const rows = rep.rows.filter((r) => pick.has(r.key))
@@ -207,7 +205,7 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
     stopped.current = false
     setResult(null)
     setOpenKey(null)
-    setBatch({ rows, i: 0, period, send, folder: clean(`Pencapaian RM ${what} ${periodName} ${rep.periodLabel}`) })
+    setBatch({ rows, i: 0, period, folder: clean(`Pencapaian RM ${what} ${periodName} ${rep.periodLabel}`) })
   }
 
   return (
@@ -251,8 +249,8 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
                       title="Hapus kata kunci" aria-label="Hapus kata kunci">×</button>
             )}
           </div>
-          <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Regional">
-            <option value="">Semua Regional ({rep.rows.length} RM)</option>
+          <select value={region} onChange={(e) => setRegion(e.target.value)} aria-label="Regional" disabled={!!soloRegion}>
+            {!soloRegion && <option value="">Semua Regional ({rep.rows.length} RM)</option>}
             {rep.regions.map((r) => (
               <option key={r} value={r}>{r} ({rep.rows.filter((x) => x.region === r).length} RM)</option>
             ))}

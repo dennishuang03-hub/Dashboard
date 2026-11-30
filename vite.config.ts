@@ -4,6 +4,8 @@ import react from '@vitejs/plugin-react'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { partOf, sheetNamesOf, sheetsHeader, splitWorkbook } from './api/_lib/xlsxsplit.js'
+import { scopeWorkbook } from './api/_lib/agentScope.js'
+import { isAgentName } from './api/_lib/agents.js'
 
 /**
  * The API, stood in for while developing.
@@ -14,7 +16,7 @@ import { partOf, sheetNamesOf, sheetsHeader, splitWorkbook } from './api/_lib/xl
  * error — which makes the whole thing undevelopable locally, whether or not the
  * login screen is skipped.
  *
- * So the dev server answers those four paths itself, reading the same workbook
+ * So the dev server answers those paths itself, reading the same workbook
  * off disk that the real route reads.
  *
  * This cannot reach production, for two reasons that do not depend on anyone
@@ -50,14 +52,16 @@ function newestWorkbook(): { path: string; name: string } | null {
   return null
 }
 
-/** the WhatsApp routes, by path → the route's function without its session check */
-const WA_ROUTES: Record<string, string> = {
-  '/api/wa/link': 'linkCore',
-  '/api/wa/send': 'sendCore',
-  '/api/wa/logout': 'logoutCore',
-}
-
-const DEV_SESSION = { user: 'dev', role: 'team', agent: null, expiresAt: 0 }
+/*
+ * Who the dev server says is signed in. `DEV_AGENT=TANGERANG npm run dev`
+ * previews the dashboard as that agent's login: the same per-agent copy of the
+ * workbook the real route sends (api/_lib/agentScope.ts). Without it, the HQ
+ * account, which sees every agent.
+ */
+const DEV_AGENT = (process.env.DEV_AGENT ?? '').trim().toUpperCase()
+const DEV_SESSION = isAgentName(DEV_AGENT)
+  ? { user: DEV_AGENT.toLowerCase(), role: 'agent', agent: DEV_AGENT, expiresAt: 0 }
+  : { user: 'dev', role: 'team', agent: null, expiresAt: 0 }
 
 function devApi(): Plugin {
   return {
@@ -78,51 +82,6 @@ function devApi(): Plugin {
         if (path === '/api/session' || path === '/api/login') return send(DEV_SESSION)
         if (path === '/api/logout') return send({ ok: true })
 
-        /* WhatsApp: the real route code, minus the session check (there is no
-           sign-in here — see the note at the top). Run through Vite so the
-           TypeScript loads as is, and the QR stream is passed on line by line
-           rather than buffered, the way Vercel streams it. */
-        if (path in WA_ROUTES) {
-          if (req.method !== 'POST') return send({ error: 'Metode tidak diizinkan.' }, 405)
-          void (async () => {
-            try {
-              /* the login is sealed with SESSION_SECRET; a dev-only one when unset */
-              if ((process.env.SESSION_SECRET ?? '').length < 32) {
-                process.env.SESSION_SECRET = 'dev-only-secret-never-used-in-production-0000'
-              }
-              const mod = await server.ssrLoadModule(`${path}.ts`)
-              const chunks: Buffer[] = []
-              for await (const c of req) chunks.push(c as Buffer)
-              const headers = new Headers()
-              for (const [k, v] of Object.entries(req.headers)) {
-                if (v != null) headers.set(k, Array.isArray(v) ? v.join(', ') : v)
-              }
-              const request = new Request(`http://localhost${req.url}`, {
-                method: 'POST', headers, body: chunks.length ? Buffer.concat(chunks) : undefined,
-              })
-              const out: Response = path === '/api/wa/link'
-                ? mod.linkCore(DEV_SESSION.user)
-                : await mod[WA_ROUTES[path]](request, DEV_SESSION.user)
-              res.statusCode = out.status
-              out.headers.forEach((v, k) => res.setHeader(k, v))
-              if (out.body) {
-                const reader = out.body.getReader()
-                res.on('close', () => { if (!res.writableEnded) void reader.cancel() })
-                for (;;) {
-                  const { value, done } = await reader.read()
-                  if (done) break
-                  res.write(value)
-                }
-              }
-              res.end()
-            } catch (e) {
-              if (!res.headersSent) send({ error: (e as Error).message }, 500)
-              else res.end()
-            }
-          })()
-          return
-        }
-
         if (path === '/api/report') {
           const found = newestWorkbook()
           if (!found) {
@@ -135,13 +94,24 @@ function devApi(): Plugin {
              thing worth watching locally: whether the page still has everything
              it needs when half the file does not arrive. */
           const part = partOf(new URL(req.url ?? '/', 'http://localhost').searchParams.get('part'))
-          const { body: bytes, sent } = splitWorkbook(readFileSync(found.path), part)
+          const raw = readFileSync(found.path)
+          let bytes: Buffer, sent: string, sheets: string | null
+          if (isAgentName(DEV_AGENT)) {
+            const out = scopeWorkbook(raw, DEV_AGENT, part)
+            bytes = out.body
+            sent = part
+            sheets = sheetsHeader(out.sheets)
+          } else {
+            const split = splitWorkbook(raw, part)
+            bytes = split.body
+            sent = split.sent
+            sheets = sheetsHeader(sheetNamesOf(bytes))
+          }
           res.statusCode = 200
           res.setHeader('Content-Type', XLSX_MIME)
           res.setHeader('Cache-Control', 'no-store')
           res.setHeader('X-Report-Part', sent)
           res.setHeader('X-Report-Filename', encodeURIComponent(found.name))
-          const sheets = sheetsHeader(sheetNamesOf(bytes))
           if (sheets) res.setHeader('X-Report-Sheets', sheets)
           return res.end(bytes)
         }
@@ -152,7 +122,7 @@ function devApi(): Plugin {
       const found = newestWorkbook()
       server.config.logger.info(
         found
-          ? `  ➜  dev API: serving “${found.name}” at /api/report`
+          ? `  ➜  dev API: serving “${found.name}” at /api/report${isAgentName(DEV_AGENT) ? ` — as agent ${DEV_AGENT}` : ''}`
           : '  ➜  dev API: no workbook found in data/ or src/Data/',
       )
     },

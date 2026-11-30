@@ -16,6 +16,10 @@ import { join } from 'node:path'
 import { json, requireSession } from './_lib/guard.js'
 import { adapt } from './_lib/adapt.js'
 import { partOf, sheetNamesOf, sheetsHeader, splitWorkbook } from './_lib/xlsxsplit.js'
+import type { ReportPart } from './_lib/xlsxsplit.js'
+import { scopeWorkbook } from './_lib/agentScope.js'
+import { isAgentName } from './_lib/agents.js'
+import type { AgentName } from './_lib/agents.js'
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
 
@@ -80,6 +84,25 @@ async function newestWorkbook(): Promise<Found | null> {
   return null
 }
 
+/**
+ * Agent copies already built, by file, agent and part. Building one reads the
+ * whole workbook (about two seconds); a warm function serves the next request
+ * for the same copy from here. Capped, oldest out first, so a function that
+ * lives through several workbook uploads does not keep them all.
+ */
+const COPIES = new Map<string, { body: Buffer; sheets: string[] }>()
+const MAX_COPIES = 24
+
+function scopedCopy(found: Found, bytes: Buffer, agent: AgentName, part: ReportPart) {
+  const key = `${found.path}|${found.mtime}|${agent}|${part}`
+  const hit = COPIES.get(key)
+  if (hit) return hit
+  const out = scopeWorkbook(bytes, agent, part)
+  COPIES.set(key, out)
+  while (COPIES.size > MAX_COPIES) COPIES.delete(COPIES.keys().next().value!)
+  return out
+}
+
 async function report(req: Request): Promise<Response> {
   if (req.method !== 'GET') {
     return json({ error: 'Metode tidak diizinkan.' }, 405, { Allow: 'GET' })
@@ -87,17 +110,6 @@ async function report(req: Request): Promise<Response> {
 
   const guard = requireSession(req)
   if (!guard.ok) return guard.response
-
-  /*
-   * Per-agent scoping goes here, not in the browser.
-   *
-   * When the ten agent accounts arrive, `guard.session.a` holds the Kode Agent
-   * that session is allowed to see, and this route will open the workbook, drop
-   * every row belonging to anyone else, and send back only what remains. Doing
-   * it in the client instead would mean shipping all ten agents' numbers to all
-   * ten agents and asking the page not to draw nine of them — which is not a
-   * restriction, just a rendering choice the viewer can undo.
-   */
 
   const found = await newestWorkbook()
   if (!found) {
@@ -124,8 +136,32 @@ async function report(req: Request): Promise<Response> {
    * safely, so the worst case here is the traffic this route already had.
    */
   const part = partOf(new URL(req.url).searchParams.get('part'))
-  const { body, sent } = splitWorkbook(bytes, part)
-  const sheets = sheetsHeader(sheetNamesOf(body))
+
+  /*
+   * An agent login gets its own copy: every other agent's rows, and every
+   * total, removed here on the server — see agentScope.ts. Hiding them in the
+   * browser instead would still deliver them to it. Only the HQ account gets
+   * the file as it is.
+   */
+  const scoped = guard.session.r === 'agent'
+  let body: Buffer, sent: ReportPart, sheets: string | null
+  if (scoped) {
+    if (!isAgentName(guard.session.a)) return json({ error: 'Akun ini tidak terhubung ke agen mana pun.' }, 403)
+    try {
+      const out = scopedCopy(found, bytes, guard.session.a, part)
+      body = out.body
+      sent = part
+      sheets = sheetsHeader(out.sheets)
+    } catch (e) {
+      console.error('[report] could not build the agent copy:', e)
+      return json({ error: 'Data laporan tidak dapat disiapkan.' }, 500)
+    }
+  } else {
+    const split = splitWorkbook(bytes, part)
+    body = split.body
+    sent = split.sent
+    sheets = sheetsHeader(sheetNamesOf(body))
+  }
 
   return new Response(new Uint8Array(body), {
     status: 200,

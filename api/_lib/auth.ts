@@ -70,7 +70,7 @@ export interface Session {
   /** username */
   u: string
   r: Role
-  /** Kode Agent this session may see, or null for the whole region */
+  /** the agent this session may see ("TANGERANG"), or null for the whole region */
   a: string | null
   /** issued-at and expiry, seconds since epoch */
   iat: number
@@ -102,6 +102,57 @@ export function readEnv(): { ok: true; env: EnvConfig } | { ok: false; missing: 
 
   if (missing.length) return { ok: false, missing }
   return { ok: true, env: { username, passwordHash, secret } }
+}
+
+/* ---------------------------------------------------------- agent accounts */
+
+/** One agent's login: sees only `agent`'s rows (see agentScope.ts). */
+export interface AgentAccount {
+  user: string
+  hash: string
+  /** the agent as the workbook's Latin names it — "TANGERANG" */
+  agent: string
+}
+
+/**
+ * The agent logins, from `AUTH_AGENT_ACCOUNTS`: a JSON list of
+ * `{ "user": "tangerang", "hash": "scrypt$…", "agent": "TANGERANG" }`, one per
+ * agent — `npm run secrets -- --agents` writes the whole value.
+ *
+ * Optional: without it only the HQ account (AUTH_USERNAME) can sign in. An
+ * entry that is malformed, names an agent the workbook does not know, or
+ * reuses the HQ username is skipped and logged rather than half-trusted; a
+ * value that is not JSON at all disables every agent login, never the HQ one.
+ */
+export function readAgentAccounts(known: ReadonlySet<string>, hqUser: string): AgentAccount[] {
+  const raw = (process.env.AUTH_AGENT_ACCOUNTS ?? '').trim()
+  if (!raw) return []
+  let list: unknown
+  try {
+    list = JSON.parse(raw)
+  } catch {
+    console.error('[auth] AUTH_AGENT_ACCOUNTS is not valid JSON — agent logins are off')
+    return []
+  }
+  if (!Array.isArray(list)) {
+    console.error('[auth] AUTH_AGENT_ACCOUNTS must be a JSON list — agent logins are off')
+    return []
+  }
+  const out: AgentAccount[] = []
+  const seen = new Set<string>([hqUser.trim().toLowerCase()])
+  for (const [i, e] of list.entries()) {
+    const x = e as Partial<AgentAccount>
+    const user = typeof x.user === 'string' ? x.user.trim() : ''
+    const agent = typeof x.agent === 'string' ? x.agent.trim().toUpperCase() : ''
+    const hash = typeof x.hash === 'string' ? x.hash.trim() : ''
+    if (!user || !hash.startsWith('scrypt$') || !known.has(agent) || seen.has(user.toLowerCase())) {
+      console.error(`[auth] AUTH_AGENT_ACCOUNTS entry ${i + 1} skipped (user, agent or hash invalid, or a duplicate username)`)
+      continue
+    }
+    seen.add(user.toLowerCase())
+    out.push({ user, hash, agent })
+  }
+  return out
 }
 
 /* --------------------------------------------------------- password hashing */
