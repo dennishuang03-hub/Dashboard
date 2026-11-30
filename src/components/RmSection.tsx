@@ -197,7 +197,9 @@ export default function RmSection({ reports, part, dpTabs, onNeedDps }: {
     const rows = rep.rows.filter((r) => pick.has(r.key))
     /* the folder says what is in it: the whole region set, one region, or a pick */
     const regs = [...new Set(rows.map((r) => r.region))]
-    const what = rows.length === rep.rows.length ? 'Jawa-Bali'
+    /* "Jawa-Bali" only for a report that really is all of it — an agent login's
+       copy holds one region and no Jawa-Bali total, and is named for that region */
+    const what = rows.length === rep.rows.length && rep.total ? 'Jawa-Bali'
       : regs.length === 1 && rows.length === rep.rows.filter((r) => r.region === regs[0]).length ? regs[0]
       : `${rows.length} RM`
     shots.current = []

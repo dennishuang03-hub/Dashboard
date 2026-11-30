@@ -586,13 +586,20 @@ export default function Dashboard({
      * that list is unreadable at any scale, so the summary shot leaves it out
      * and its own button takes it full width.
      */
+    /* The agent in the file name when the picture is of one agent, so ten
+       agents' pictures saved into one folder do not overwrite each other. The
+       RM page has its own region filter, so there only an agent login (whose
+       page is locked to its region) is named. */
+    const who = (onRm ? lockedAgent ?? '' : agentKey !== 'TOTAL' ? current?.label ?? '' : '')
+      .replace(/[^A-Za-z0-9]+/g, '').toUpperCase()
+    const tag = who ? `${who}-` : ''
     const pick = view === VIEW_AGEN
-      ? { stem: `jnt-agen-${stamp}`, cls: 'shoot-main' }
+      ? { stem: `jnt-agen-${tag}${stamp}`, cls: 'shoot-main' }
       : onRm
-        ? { stem: `jnt-pencapaian-rm-${stamp}`, cls: 'shoot-rm' }
+        ? { stem: `jnt-pencapaian-rm-${tag}${stamp}`, cls: 'shoot-rm' }
       : dxReport
-        ? { stem: `jnt-dp-${dxReport.id}-${dxReport.date ? isoDay(dxReport.date) : 'laporan'}`, cls: 'shoot-dp' }
-        : { stem: `jnt-dp-cp-${stamp}`, cls: 'shoot-dp' }
+        ? { stem: `jnt-dp-${dxReport.id}-${tag}${dxReport.date ? isoDay(dxReport.date) : 'laporan'}`, cls: 'shoot-dp' }
+        : { stem: `jnt-dp-cp-${tag}${stamp}`, cls: 'shoot-dp' }
     setPngBusy(true)
     setErr('')
     try {
