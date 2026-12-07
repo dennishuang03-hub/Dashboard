@@ -1225,21 +1225,57 @@ body.shooting .rmzero,body.shooting .zerotoggle{display:none !important}
   border:1.5px solid var(--line);border-radius:8px;padding:6px 10px;font-size:13.5px;font-weight:600;
   background:var(--card);color:var(--ink);font-family:inherit;
 }
-/* The search box. The only item on this bar allowed to grow — everything else
-   on the row is a dropdown sized by its own label. `position:relative` is for
-   the clear button, which is absolutely placed inside the field. */
-.dpsearchbox{position:relative;display:flex;flex:1;min-width:220px;max-width:330px}
-.dpfilters .dpsearchbox input[type=text]{min-width:0;flex:1;max-width:none}
+/* The search box — the loudest control on the bar, on every page that has one.
+
+   It used to be one more grey 1.5px box in a row of grey boxes, and people
+   scrolled the table instead of using it. It is now the only filled red thing
+   on the bar: a solid red magnifier tile at its left end, a red outline, taller
+   and wider than the dropdowns beside it. The tile is what keeps the red outline
+   from reading as a validation error.
+
+   `position:relative` is for the tile and the clear button / term list, all
+   placed inside the field. The tile is drawn here rather than in the markup so
+   the RM page's and the pop-ups' plain search fields get it too. */
+.dpsearchbox{position:relative;display:flex;flex:1 1 360px;min-width:260px;max-width:520px}
+.dpsearchbox::before,.dpsearchbox::after{
+  content:"";position:absolute;left:0;top:0;bottom:0;width:42px;pointer-events:none;
+}
+.dpsearchbox::before{
+  border-radius:10px 0 0 10px;
+  background:linear-gradient(180deg,#F0352B 0%,var(--jt-red) 100%);
+}
+.dpsearchbox::after{
+  background:#fff;
+  -webkit-mask:var(--search-glyph) center/19px 19px no-repeat;
+  mask:var(--search-glyph) center/19px 19px no-repeat;
+  --search-glyph:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round'%3E%3Ccircle cx='8.6' cy='8.6' r='5.8'/%3E%3Cpath d='M13 13l4.6 4.6'/%3E%3C/svg%3E");
+}
+.dpsearchbox input[type=text],
+.dpfilters .dpsearchbox input[type=text]{
+  flex:1;min-width:0;max-width:none;height:42px;padding:0 12px 0 54px;
+  border:2px solid var(--jt-red);border-radius:10px;
+  background:var(--card);color:var(--ink);
+  font-family:inherit;font-size:15px;font-weight:700;
+  box-shadow:0 2px 10px rgba(226,35,26,.18);
+  transition:box-shadow .15s ease,border-color .15s ease;
+}
+.dpsearchbox input[type=text]::placeholder{color:var(--ink-2);font-weight:600;opacity:1}
+.dpsearchbox input[type=text]:hover:not(:disabled){border-color:var(--jt-red-lit)}
+.dpsearchbox input[type=text]:focus,
+.dpfilters .dpsearchbox input[type=text]:focus-visible{
+  outline:none;border-color:var(--jt-red-lit);box-shadow:0 0 0 4px rgba(226,35,26,.28);
+}
+.dpsearchbox:has(input:disabled)::before,.dpsearchbox:has(input:disabled)::after{opacity:.4}
 /* Room on the right for whichever control is sitting in the field, and only
-   while it is there — padding held open permanently would leave the placeholder
-   looking mis-centred on an empty box, which is most of the time. */
-.dpfilters .dpsearchbox:has(.dpsearchx) input[type=text]{padding-right:28px}
-.dpfilters .dpsearchbox:has(.tdrop-btn) input[type=text]{padding-right:58px}
+   while it is there. */
+.dpsearchbox:has(.dpsearchx) input[type=text],
+.dpfilters .dpsearchbox:has(.dpsearchx) input[type=text]{padding-right:40px}
+.dpfilters .dpsearchbox:has(.tdrop-btn) input[type=text]{padding-right:66px}
 .dpsearchx{
-  position:absolute;right:4px;top:50%;transform:translateY(-50%);
+  position:absolute;right:7px;top:50%;transform:translateY(-50%);
   display:flex;align-items:center;justify-content:center;
-  width:20px;height:20px;padding:0;border:none;border-radius:5px;
-  background:transparent;color:var(--ink-3);font-size:16px;line-height:1;
+  width:28px;height:28px;padding:0;border:none;border-radius:7px;
+  background:transparent;color:var(--ink-2);font-size:20px;line-height:1;
   font-family:inherit;cursor:pointer;
   transition:background .13s ease,color .13s ease;
 }
@@ -1251,9 +1287,9 @@ body.shooting .rmzero,body.shooting .zerotoggle{display:none !important}
    sides, so it comes out exactly as wide as the box it belongs to. That is why
    the panel is a child of `.dpsearchbox` and not of the trigger. */
 .tdrop-btn{
-  position:absolute;right:5px;top:50%;transform:translateY(-50%);
-  display:flex;align-items:center;gap:5px;
-  height:22px;padding:0 4px;border:none;border-radius:5px;
+  position:absolute;right:7px;top:50%;transform:translateY(-50%);
+  display:flex;align-items:center;gap:6px;
+  height:30px;padding:0 6px;border:none;border-radius:7px;
   background:transparent;color:var(--ink-3);font-family:inherit;cursor:pointer;
   transition:background .13s ease,color .13s ease;
 }
@@ -1298,6 +1334,8 @@ body.shooting .rmzero,body.shooting .zerotoggle{display:none !important}
    than as a list of codes. `color:transparent` rather than `display:none` keeps
    it in the tab order and keeps the row from reflowing on hover. */
 .tdrop-row:hover .tdrop-x,.tdrop-x:focus-visible{color:var(--ink-3)}
+/* a finger never hovers: on a touch screen the X is always there, and big enough to hit */
+@media (hover:none){.tdrop-x{color:var(--ink-3);width:32px;height:32px;font-size:19px}}
 .tdrop-x:hover{background:rgba(226,35,26,.16);color:var(--jt-red)}
 .tdrop-foot{border-top:1px solid var(--line);padding:5px}
 .tdrop-clear{
@@ -2500,6 +2538,9 @@ body.shoot-table .dptable .body table.dpgrid{min-width:100% !important}
      the input: the wrapper is what the filter bar lays out, and the input inside
      it is already full width. */
   .dpsearchbox{flex:1 1 100%;max-width:none;min-width:0}
+  /* a thumb-sized field; 16px is also the floor below which iOS zooms the page on focus */
+  .dpsearchbox input[type=text],
+  .dpfilters .dpsearchbox input[type=text]{height:48px;font-size:16px}
   .dpfilters select{flex:1 1 calc(50% - 4px);min-width:0}
   /* Two per row, and the trigger fills its half — a chip sized to its text left
      the row ragged, and the summary is the first thing to truncate at this

@@ -26,6 +26,9 @@ import { isOwnTap, isPhoneView } from '../lib/phone'
 import type { SheetGroup } from './RowSheet'
 import MultiSelect from './MultiSelect'
 import type { MsOption } from './MultiSelect'
+import SearchBox from './SearchBox'
+import { exactKeysOf, matcherOf, useSearchTerms } from '../lib/searchTerms'
+import type { Findable } from '../lib/searchTerms'
 import Zh from './Zh'
 
 const TOP_N = 5
@@ -60,6 +63,10 @@ const STATUS_ZH: Record<RowStatus, string> = { ok: '达标', bad: '未达标', i
 const STATUS_BADGE: Record<RowStatus, string> = {
   ok: 'stbadge stable', bad: 'stbadge urgent', idle: 'stbadge none',
 }
+/** what the search reaches */
+const findRow = (r: DisplayRow): Findable => ({
+  name: r.dp, code: r.code, other: `${r.rm} ${r.spv} ${r.agent}`,
+})
 /** worst first, so a status sort puts the work on top */
 const STATUS_RANK: Record<RowStatus, number> = { bad: 0, ok: 1, idle: 2 }
 
@@ -199,7 +206,9 @@ export default function DisplaySection({
 
   /* ------------------------------------------------------------ filters */
 
-  const [q, setQ] = useState('')
+  const search = useSearchTerms()
+  const exactKeys = useMemo(() => exactKeysOf(scoped, findRow), [scoped])
+  const match = matcherOf(search.all, exactKeys, findRow)
   const [agentOff, setAgentOff] = useState<ReadonlySet<string>>(() => new Set())
   const [rmOff, setRmOff] = useState<ReadonlySet<string>>(() => new Set())
   const [stOff, setStOff] = useState<ReadonlySet<string>>(() => new Set())
@@ -288,12 +297,11 @@ export default function DisplaySection({
 
   /** Every row the filters keep, zeros included, in table order. */
   const base = useMemo(() => {
-    const needle = q.trim().toLowerCase()
     const out = scoped.filter((r) => {
       if (agentOff.has(r.agent)) return false
       if (rmOff.has(r.rm || '—')) return false
       if (stOff.has(statusOf(r))) return false
-      if (needle && !`${r.dp} ${r.code} ${r.rm} ${r.spv} ${r.agent}`.toLowerCase().includes(needle)) return false
+      if (search.all.length && !match(r)) return false
       return true
     })
     const colKind = new Map(report.cols.map((c) => [c.id, c]))
@@ -338,17 +346,19 @@ export default function DisplaySection({
     }
     return [...out].sort((a, b) => groupCmp(a, b) || rowCmp(a, b))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scoped, q, agentOff, rmOff, stOff, liveSort, liveDir, kpi, report, defaultKey])
+  }, [scoped, search.q, search.terms, agentOff, rmOff, stOff, liveSort, liveDir, kpi, report, defaultKey])
 
-  const zeroShown = (r: DisplayRow) =>
-    showZero || zeroRms.has(r.rm || '—') || statusOf(r) !== 'idle'
+  /* A zero row asked for by its own name or code is shown: a pasted list that
+     came back with sites missing would read as "not in the file". */
+  const folds = (r: DisplayRow) => statusOf(r) === 'idle' && match(r) !== 'exact'
+  const zeroShown = (r: DisplayRow) => showZero || zeroRms.has(r.rm || '—') || !folds(r)
   /** What the table, its title and the exports hold. */
   const filtered = useMemo(
     () => base.filter(zeroShown),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [base, showZero, zeroRms, kpi],
   )
-  const zeroTotal = base.length - base.filter((r) => statusOf(r) !== 'idle').length
+  const zeroTotal = base.filter(folds).length
 
   /**
    * The body, in order. In RM order every RM opens with a heading — including
@@ -365,7 +375,7 @@ export default function DisplaySection({
         out.push(cur)
       }
       cur.rows.push(r)
-      if (statusOf(r) === 'idle') cur.zeros++
+      if (folds(r)) cur.zeros++
       if (zeroShown(r)) out.push({ kind: 'row', row: r })
     }
     return out
@@ -387,9 +397,9 @@ export default function DisplaySection({
     return out
   }, [items, showAll])
 
-  const anyFilter = !!q.trim() || agentOff.size > 0 || rmOff.size > 0 || stOff.size > 0
+  const anyFilter = search.all.length > 0 || agentOff.size > 0 || rmOff.size > 0 || stOff.size > 0
   const resetFilters = () => {
-    setQ(''); setAgentOff(new Set()); setRmOff(new Set()); setStOff(new Set())
+    search.clear(); setAgentOff(new Set()); setRmOff(new Set()); setStOff(new Set())
   }
   const toggleZeroRm = (rm: string) => setZeroRms((prev) => {
     const next = new Set(prev)
@@ -627,7 +637,7 @@ export default function DisplaySection({
       title: report.title,
       meta: [
         `Agen: ${focusAgent ?? (allAgents ? 'Semua agen' : agentLabel)} · ${dayLabel} · Target ${GE} ${fmtPct(target)}%`,
-        `${filtered.length} dari ${scoped.length} DP / CP${q.trim() ? ` · pencarian "${q.trim()}"` : ''} · status dinilai pada ${kpi.label}`,
+        `${filtered.length} dari ${scoped.length} DP / CP${search.all.length ? ` · pencarian "${search.all.join(', ')}"` : ''} · status dinilai pada ${kpi.label}`,
       ],
       stem: fileStem(),
       cols,
@@ -831,17 +841,7 @@ export default function DisplaySection({
         </h3>
 
         <div className="dpfilters">
-          <div className="dpsearchbox">
-            <input
-              type="text" placeholder={showSpv ? 'Cari DP / CP, RM, atau Supervisor…' : 'Cari DP / CP atau RM…'} value={q}
-              onChange={(e) => setQ(e.target.value)}
-              aria-label={showSpv ? 'Cari drop point, RM, atau supervisor' : 'Cari drop point atau RM'}
-            />
-            {q && (
-              <button type="button" className="dpsearchx" onClick={() => setQ('')}
-                      title="Hapus kata kunci" aria-label="Hapus kata kunci">×</button>
-            )}
-          </div>
+          <SearchBox search={search} />
           {allAgents && (
             <MultiSelect name="Agen" zh="代理区" allLabel="Semua agen"
                          options={filterOpts.agent} off={agentOff}
