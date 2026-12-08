@@ -947,6 +947,13 @@ table.dxgrid thead tr.secrow th.secband.dxband{
   color:#FFC27A;border-bottom-color:rgba(255,159,56,.3);
   box-shadow:inset 0 3px 0 #FF9F38;
 }
+/* In the full view one band runs over two dozen columns, and a title centred in
+   it is off screen most of the time. Held between the pinned name column and the
+   right edge, it stays in view for as long as any of its band does. */
+.dxbandlab{display:inline-block;position:sticky;left:270px;right:16px}
+@media (max-width:640px){.dxbandlab{left:170px}}
+body.shooting .dxbandlab{position:static}
+@media print{.dxbandlab{position:static}}
 table.dxgrid thead tr.catrow th.dxdate{
   background:#FF9F38;color:#1E1000;text-align:center;
   border-left:1px solid rgba(30,22,0,.18);
@@ -992,7 +999,7 @@ body.shooting .rmzero,body.shooting .zerotoggle{display:none !important}
 
    Ten columns and a target line in the height of one table row group, where the
    horizontal bar list needed six hundred pixels. Each column is a button: the
-   table below follows the one pressed, and the others dim so the choice is
+   whole page follows the one pressed, and the others dim so the choice is
    visible from the chart itself. */
 .agpanel > h3 .aghint{font-size:12px;font-weight:600;color:var(--ink-3);margin-left:auto}
 .agpanel > h3 .act-clear{margin-left:auto}
@@ -2060,6 +2067,8 @@ body.shooting .btn{display:none !important}
 /* 2 — the DP/CP page without its table: the counters, the two ranking charts and
        the per-agent chart. The table's own button takes the rest. */
 body.shoot-dp .dptable{display:none !important}
+/* one agent's picture holds that agent only, not the comparison with the others */
+body.shoot-dp .agpanel.one{display:none !important}
 
 /* 3 — the DP/CP table alone. The wrap is sized to the table instead of the fixed
        capture width: the grid is wider than the dashboard, and pinning it to

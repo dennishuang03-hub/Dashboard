@@ -143,7 +143,8 @@ export interface DisplayHeadline {
 }
 
 export default function DisplaySection({
-  report, part, agentKey, agentLabel, onError, showSpv, onShowSpv, showAgent, onShowAgent, headline,
+  report, part, agentKey, agentLabel, onPickAgent, onError, showSpv, onShowSpv, showAgent, onShowAgent,
+  full, onFull, headline,
 }: {
   report: DisplayReport
   /** the badge on the band — "B1", "B2", "B3" */
@@ -151,6 +152,8 @@ export default function DisplaySection({
   /** '' / 'TOTAL' means every agent */
   agentKey: string
   agentLabel: string
+  /** a column of the per-agent chart was clicked: that agent's name, or null for every agent */
+  onPickAgent: (agent: string | null) => void
   onError: (msg: string) => void
   /** the Supervisor column — held by the dashboard so it carries across pages */
   showSpv: boolean
@@ -158,6 +161,9 @@ export default function DisplaySection({
   /** the Agen column and the agent name beside each row, same arrangement */
   showAgent: boolean
   onShowAgent: (on: boolean) => void
+  /** every column of the sheet ("Lengkap") instead of the important ones ("Ringkas"), same arrangement */
+  full: boolean
+  onFull: (on: boolean) => void
   /** by KPI id: cards whose day, H-1 and month come from a summary tab */
   headline?: Record<string, DisplayHeadline>
 }) {
@@ -232,6 +238,17 @@ export default function DisplaySection({
   const [sortDir, setSortDir] = useState<SortDir>(defaultDir)
   const [showAll, setShowAll] = useState(false)
 
+  /* A new agent for the page, from the dropdown or the chart: the table's own
+     Agen and RM ticks belonged to the last one. Left in place they would keep
+     hiding rows — the Agen filter is not even on screen in a one-agent view. */
+  const [filtersFor, setFiltersFor] = useState(agentKey)
+  if (filtersFor !== agentKey) {
+    setFiltersFor(agentKey)
+    setAgentOff(new Set())
+    setRmOff(new Set())
+    setShowAll(false)
+  }
+
   const agentList = useMemo(() => [...new Set(scoped.map((r) => r.agent))], [scoped])
 
   const filterOpts = useMemo(() => {
@@ -265,8 +282,11 @@ export default function DisplaySection({
 
   /* The sheet's own visible columns, as the sheet shows them — see
      `parseDisplaySheet`. A merged header is a band over its columns; a column
-     with a header of its own has an empty band above it. */
-  const visCols = report.cols
+     with a header of its own has an empty band above it. The short view drops
+     the raw counts; the table, the phone panel and the exports all follow. */
+  const briefCols = useMemo(() => report.cols.filter((c) => !c.detail), [report])
+  const visCols = full ? report.cols : briefCols
+  const canFold = briefCols.length < report.cols.length
   const bands = useMemo(() => {
     const out: { id: string; label: string; zh: string; span: number }[] = []
     for (const c of visCols) {
@@ -288,10 +308,12 @@ export default function DisplaySection({
     return s
   }, [visCols])
 
-  /* The Agen column exists only in the all-agents view, and the Supervisor
-     column only while it is switched on; a sort on either falls back to the
-     default order without forgetting what was asked for. */
+  /* The Agen column exists only in the all-agents view, the Supervisor column
+     only while it is switched on, and the raw counts only in the full view; a
+     sort on one that is off screen falls back to the default order without
+     forgetting what was asked for. */
   const sortGone = (sortKey === COL_AGENT && !agentCol) || (sortKey === COL_SPV && !showSpv)
+    || (!full && report.cols.some((c) => c.detail && c.id === sortKey))
   const liveSort = sortGone ? defaultKey : sortKey
   const liveDir: SortDir = sortGone ? defaultDir : sortDir
 
@@ -408,21 +430,16 @@ export default function DisplaySection({
     return next
   })
 
-  /* One agent picked from the chart: the Agen filter with every other agent
-     switched off, so the dropdown says the same thing the chart does. */
+  /* The table's own Agen filter left on a single agent: its title and the
+     exports are named for that agent. */
   const focusAgent = agentList.length > 1 && agentOff.size === agentList.length - 1
     ? agentList.find((a) => !agentOff.has(a)) ?? null
     : null
   const tableRef = useRef<HTMLDivElement>(null)
-  const pickAgent = (a: string) => {
-    if (focusAgent === a) setAgentOff(new Set())
-    else setAgentOff(new Set(agentList.filter((x) => x !== a)))
-    /* the RM list changes with the agent; an RM switched off under the last
-       agent would otherwise stay off out of sight */
-    setRmOff(new Set())
-    setShowAll(false)
-    tableRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-  }
+  /* The chart picks the agent for the whole page, through the same state as the
+     dropdown at the top, so the cards, the rankings and the table all follow. */
+  const pageAgent = allAgents ? null : scoped[0]?.agent ?? null
+  const pickAgent = (a: string) => onPickAgent(pageAgent === a ? null : a)
 
   const sortOn = (key: string) => {
     if (sortKey === key && !sortGone) setSortDir(sortDir === 'asc' ? 'desc' : 'asc')
@@ -552,8 +569,8 @@ export default function DisplaySection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [perKpi, report, scoped, minDue, low, allAgents])
 
+  /* Every agent, whichever one the page is on: the chart is also how to switch. */
   const byAgent = useMemo(() => {
-    if (!allAgents) return []
     const groups = new Map<string, DisplayRow[]>()
     for (const r of report.rows) {
       const g = groups.get(r.agent)
@@ -571,7 +588,7 @@ export default function DisplaySection({
     }
     return out.sort((a, b) => (low ? a.value - b.value : b.value - a.value))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [allAgents, report, kpi])
+  }, [report, kpi])
 
   /* ------------------------------------------------------------- exports */
 
@@ -763,20 +780,20 @@ export default function DisplaySection({
       </div>
 
       {byAgent.length > 1 && (
-        <div className="panel agpanel">
+        <div className={`panel agpanel${allAgents ? '' : ' one'}`}>
           <h3>
             <span className="ptitle">{kpi.label} per Agen <Zh>各代理区</Zh> · {dayLabel}</span>
-            {focusAgent
+            {!allAgents
               ? (
-                <button className="btn tiny act act-clear" onClick={() => setAgentOff(new Set())}>
+                <button className="btn tiny act act-clear" onClick={() => onPickAgent(null)}>
                   <BtnIcon name="list" />
                   <span>Tampilkan semua agen</span>
                 </button>
               )
-              : <span className="aghint">Klik agen untuk melihat DP/CP-nya di tabel</span>}
+              : <span className="aghint">Klik agen untuk melihat datanya</span>}
           </h3>
           <div className="body">
-            <AgentColumns bars={byAgent} target={target} lowerBetter={low} focus={focusAgent} onPick={pickAgent} />
+            <AgentColumns bars={byAgent} target={target} lowerBetter={low} focus={pageAgent} onPick={pickAgent} />
           </div>
         </div>
       )}
@@ -860,6 +877,22 @@ export default function DisplaySection({
               ))}
             </div>
           )}
+          {canFold && (
+            <div className="seg" role="group" aria-label="Kolom yang ditampilkan">
+              <button
+                className={full ? '' : 'on'} aria-pressed={!full} onClick={() => onFull(false)}
+                title="Hanya kolom penting: persentase harian, mingguan, bulanan, dan perbandingannya"
+              >
+                Ringkas ({briefCols.length} kolom)
+              </button>
+              <button
+                className={full ? 'on' : ''} aria-pressed={full} onClick={() => onFull(true)}
+                title="Semua kolom di sheet, termasuk jumlah harian, mingguan, dan bulanan"
+              >
+                Lengkap ({report.cols.length} kolom)
+              </button>
+            </div>
+          )}
           {allAgents && (
             <label className={`zerotoggle${showAgent ? ' on' : ''}`} title="Tampilkan nama agen tiap DP/CP">
               <input type="checkbox" checked={showAgent} onChange={(e) => onShowAgent(e.target.checked)} />
@@ -883,7 +916,7 @@ export default function DisplaySection({
         </div>
 
         <div className="body" style={{ padding: 0 }}>
-          <div className="dptaphint">👆 Ketuk baris untuk melihat semua angka DP/CP itu</div>
+          <div className="dptaphint">👆 Ketuk baris untuk melihat {canFold && !full ? 'angka penting' : 'semua angka'} DP/CP itu</div>
           <div className="dpscroll">
             <table className="dpgrid dxgrid">
               <thead>
@@ -897,7 +930,7 @@ export default function DisplaySection({
                       key={b.id} colSpan={b.span}
                       className={`${b.label ? 'secband dxband' : ''}${i > 0 ? ' seam' : ''}`}
                     >
-                      {b.label}{b.zh && <Zh>{b.zh}</Zh>}
+                      {b.label && <span className="dxbandlab">{b.label}{b.zh && <Zh>{b.zh}</Zh>}</span>}
                     </th>
                   ))}
                   <th className="seam" />
@@ -1077,7 +1110,7 @@ interface AgentBar { agent: string; value: number; sites: number; below: number 
  * Columns rather than the horizontal bar list the DP rankings use: ten agents
  * fit across the panel at a third of the height, and "who is under the line" is
  * read at a glance along one edge. Every column is a button — clicking it scopes
- * the table below to that agent, clicking it again (or "Tampilkan semua agen")
+ * the whole page to that agent, clicking it again (or "Tampilkan semua agen")
  * brings every agent back.
  *
  * The scale starts a little below the lowest figure rather than at zero: every
@@ -1110,7 +1143,7 @@ function AgentColumns({ bars, target, lowerBetter, focus, onPick }: {
             className={`agcol${ok ? ' ok' : ' bad'}${on ? ' on' : ''}${focus && !on ? ' dim' : ''}`}
             onClick={() => onPick(b.agent)}
             aria-pressed={on}
-            title={`${b.agent}: ${fmtPct(b.value)}% · ${b.sites} DP/CP · ${b.below} di bawah target — klik untuk ${on ? 'kembali ke semua agen' : 'melihat DP/CP-nya di tabel'}`}
+            title={`${b.agent}: ${fmtPct(b.value)}% · ${b.sites} DP/CP · ${b.below} di bawah target — klik untuk ${on ? 'kembali ke semua agen' : 'melihat datanya'}`}
           >
             <span className="agplot">
               <span className="agfill" style={{ height: `${y(b.value)}%` }}>

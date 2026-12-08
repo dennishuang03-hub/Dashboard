@@ -45,6 +45,8 @@ export interface DisplayCol {
   /** a column of a figure with no target (OTFPU): its changes are not coloured
    *  good or bad either */
   plain?: boolean
+  /** only in the full ("Lengkap") table; the short one leaves it out — see `Spec.keep` */
+  detail?: boolean
 }
 
 /** Two column ids whose sum-ratio is a percentage: numerator, denominator. */
@@ -202,6 +204,16 @@ interface Spec {
   cols: ColSpec[]
   derive?: DeriveSpec[]
   kpis: DisplayKpi[]
+  /**
+   * Counts that stay in the short ("Ringkas") table.
+   *
+   * The short table is every percentage and every change, plus the day's due of
+   * each headline figure — what the sheets themselves showed until 6 December,
+   * when their working columns were unhidden. The other counts are detail, for
+   * the full table. Absensi always showed a few more of its counts; they are
+   * named here.
+   */
+  keep?: string[]
   lowerBetter?: boolean
   /** see `DisplayReport.pickup` */
   pickup?: boolean
@@ -317,11 +329,13 @@ const SPECS: Record<DisplayId, Spec> = {
       /* counts behind H-1 and the two weeks, for recomputing a subset */
       { id: 'p_total', kind: 'int', find: { one: 'total orang', nth: 1 } },
       { id: 'p_ontime', kind: 'int', find: { one: 'jumlah absensi tepat waktu', nth: 1 } },
+      { id: 'p2_ontime', kind: 'int', find: { one: 'jumlah absensi tepat waktu', nth: 2 } },
       { id: 'w_total', kind: 'int', find: { one: 'total orang mingguan', nth: 0 } },
       { id: 'w_ontime', kind: 'int', find: { one: 'jumlah absensi tepat waktu', nth: 3 } },
       { id: 'wp_total', kind: 'int', find: { one: 'total orang mingguan', nth: 1 } },
       { id: 'wp_ontime', kind: 'int', find: { one: 'jumlah absensi tepat waktu', nth: 4 } },
     ],
+    keep: ['d_absen', 'd_ontime', 'p_ontime', 'p2_ontime', 'm_total', 'm_ontime'],
     kpis: [{
       id: 'ontime', label: 'Absensi Tepat Waktu', zh: '打卡准点率',
       day: 'd_pct', prev: 't_1', prev2: 't_2', delta: 'd_delta', month: 'm_pct',
@@ -730,9 +744,10 @@ export function parseDisplaySheet(id: DisplayId, sheet: string, ws: XLSX.WorkShe
    * the sheet's own headers.
    *
    * Hidden columns (`!cols[i].hidden`, which SheetJS only fills when the sheet
-   * is read with `cellStyles`) are the working the report's author chose not to
-   * show — yesterday's raw counts, the target, the weekly counts — and are left
-   * out. A header merged across several columns becomes a band over them, with
+   * is read with `cellStyles`) are the ones the report's author chose not to
+   * show, and are left out altogether. Of those that remain, the raw counts are
+   * marked `detail`: the page's short table skips them, its full table does not.
+   * A header merged across several columns becomes a band over them, with
    * each column named by the line beneath it (the date), as in the sheet.
    */
   const hidden = new Set<number>()
@@ -744,19 +759,26 @@ export function parseDisplaySheet(id: DisplayId, sheet: string, ws: XLSX.WorkShe
   const zhOf = (raw: string) => lines(raw).filter((l) => HAS_CJK.test(l)).join(' ')
   /* every Target column stays out of the table, not only the first */
   const targetCols = heads.filter((h) => h.name === 'target').map((h) => h.c)
-  const skip = new Set([cAgent, cRm, cDp, cCode, cTarget, ...targetCols].filter((c): c is number => c != null))
+  /* "Status RM Dihitung / Tidak Dihitung" is a text flag, not a figure — left out of the table */
+  const cRmStatus = idCol(/^status rm\b/)
+  const skip = new Set([cAgent, cRm, cDp, cCode, cTarget, cRmStatus, ...targetCols].filter((c): c is number => c != null))
 
-  /* How a column prints, from its number format in the first rows that have one. */
+  /* How a column prints, from its number format in the first rows that have one.
+     Empty cells do not count: the blank row under TOTAL is formatted 0.00% all
+     the way across, and on the Retur tab it turned plain counts (Void, TTD) into
+     percentages. */
   const kindAt = (c: number, name: string): DisplayColKind => {
     for (let r = hr + 2; r <= Math.min(range.e.r, hr + 40); r++) {
-      const z = String(at(r, c)?.z ?? '')
-      if (!z || z === 'General') continue
+      const cell = at(r, c)
+      const z = String(cell?.z ?? '')
+      if (cell?.v == null || cell.v === '' || !z || z === 'General') continue
       if (/▲|▼/.test(z)) return 'delta'
       return z.includes('%') ? 'pct' : 'int'
     }
     return /perbandingan/.test(name) ? 'delta' : 'int'
   }
 
+  const keep = new Set([...(spec.keep ?? []), ...kpis.map((k) => k.dayRatio[1])])
   const cols: DisplayCol[] = []
   const groups: DisplayGroup[] = []
   for (const h of heads) {
@@ -787,13 +809,15 @@ export function parseDisplaySheet(id: DisplayId, sheet: string, ws: XLSX.WorkShe
       }
       const kind = kindAt(c, h.name)
       const dated = h.span > 1
+      const cid = idAt.get(c) ?? `x${c}`
       cols.push({
-        id: idAt.get(c) ?? `x${c}`,
+        id: cid,
         label: dated ? subs[i] || `Kolom ${i + 1}` : latinOf(raw),
         zh: dated ? undefined : zhOf(raw) || undefined,
         group,
         kind,
         scored: kind === 'pct',
+        detail: kind === 'int' && !keep.has(cid),
       })
     }
   }

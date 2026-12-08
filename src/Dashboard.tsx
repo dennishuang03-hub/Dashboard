@@ -195,6 +195,8 @@ export default function Dashboard({
   const [dxShowSpv, setDxShowSpv] = useState(false)
   /* The agent name on the same pages — on by default, as it always was. */
   const [dxShowAgent, setDxShowAgent] = useState(true)
+  /* All of a Display sheet's columns, or only the important ones — short first. */
+  const [dxFull, setDxFull] = useState(false)
   /* The toolbar picture is locked while it is being taken — a second press used
      to start a second capture and save the same file twice. */
   const [pngBusy, setPngBusy] = useState(false)
@@ -1005,8 +1007,14 @@ export default function Dashboard({
           key={dxReport.id} report={dxReport}
           part={`B${dxTabs.indexOf(dxTab) + 1}`}
           agentKey={agentKey} agentLabel={current.label} onError={setErr}
+          onPickAgent={(a) => {
+            const hit = a && model.rows.find((r) => r.label.trim().toUpperCase() === a.toUpperCase())
+            if (!a) setAgentKey('TOTAL')
+            else if (hit) setAgentKey(hit.key)
+          }}
           showSpv={dxShowSpv} onShowSpv={setDxShowSpv}
           showAgent={dxShowAgent} onShowAgent={setDxShowAgent}
+          full={dxFull} onFull={setDxFull}
           headline={dxHeadline}
         />
       )}
