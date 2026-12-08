@@ -202,7 +202,15 @@ export default function DisplaySection({
      judged on that one; otherwise the tab's single target. */
   const kpiTarget = (k: DisplayKpi) => k.target ?? report.target ?? 90
   const targetOf = (r: DisplayRow, k: DisplayKpi = kpi) =>
-    (k.targetCol ? r.vals[k.targetCol] ?? k.target : null) ?? r.target ?? report.target ?? 90
+    (k.targetCol ? r.vals[k.targetCol] : null) ?? k.target ?? r.target ?? report.target ?? 90
+  /* A column under a figure's own section is judged on that figure's target,
+     whichever figure is picked: TPTW Retur's is 90, the other two are 98. */
+  const sectionKpis = new Map<string, DisplayKpi>()
+  for (const k of report.kpis) {
+    const group = report.cols.find((c) => c.id === k.day)?.group
+    if (group && k.target != null) sectionKpis.set(group, k)
+  }
+  const colTarget = (r: DisplayRow, c: DisplayCol) => targetOf(r, sectionKpis.get(c.group) ?? kpi)
   const statusOf = (r: DisplayRow): RowStatus => {
     if (!isActive(r, kpi)) return 'idle'
     const v = r.vals[kpi.day]
@@ -619,7 +627,7 @@ export default function DisplaySection({
     if (c.kind === 'delta') return v > 0.005 ? 'ok' : v < -0.005 ? 'bad' : ''
     if (!c.scored) return ''
     if (!isActive(r, kpi)) return 'mute'
-    return meets(v, targetOf(r)) ? 'ok' : 'bad'
+    return meets(v, colTarget(r, c)) ? 'ok' : 'bad'
   }
 
   const buildExport = (): ExportTable => {
@@ -699,7 +707,7 @@ export default function DisplaySection({
         g.items.push({ label, value: live ? `${fmtPp(v)} pp` : '—', tone })
         continue
       }
-      const t = targetOf(r)
+      const t = colTarget(r, c)
       g.items.push({
         label, value: `${fmtPct(v)}%`,
         tone: !c.scored ? '' : !live ? 'off' : meets(v, t) ? 'ok' : 'bad',
@@ -1025,7 +1033,7 @@ export default function DisplaySection({
                               </td>
                             )
                           }
-                          const t = targetOf(r)
+                          const t = colTarget(r, c)
                           const cls = !c.scored ? '' : !live ? ' hm off' : meets(v, t) ? ' hm ok' : ' hm bad'
                           return (
                             <td key={c.id} className={`num${cls}${seam}`} title={`${c.label} · target ${GE} ${fmtPct(t)}%`}>

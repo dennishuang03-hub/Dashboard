@@ -92,7 +92,8 @@ export interface DisplayKpi {
    * Target column, which in TPTW is Retur's.
    */
   targetCol?: string
-  /** this figure's target as the TOTAL row states it, in percent (filled by the parse) */
+  /** this figure's target in percent: as the TOTAL row states it (filled by the
+   *  parse), or set in the spec, without a `targetCol`, to overrule the sheet */
   target?: number | null
   /**
    * A figure the sheet reports without a target — OTFPU, whose Target column
@@ -516,7 +517,9 @@ const SPECS: Record<DisplayId, Spec> = {
     kpis: [
       sectionKpi('a', 'all', 'TPTW Keseluruhan', '全量交件及时率'),
       sectionKpi('n', 'normal', 'TPTW Normal', '正向交件准点率'),
-      sectionKpi('r', 'retur', 'TPTW Retur', '退件交件及时率', 20),
+      /* Retur's target is 90%. Its Target column repeats the 98% of the other two
+         sections (7 December), so the column is not read. */
+      { ...sectionKpi('r', 'retur', 'TPTW Retur', '退件交件及时率', 20), targetCol: undefined, target: 90 },
     ],
   },
 
