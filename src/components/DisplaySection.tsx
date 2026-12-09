@@ -16,6 +16,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { agentZh, exportPng, isoDay, isRankable } from '../lib/jnt'
 import { fmtDayLong, isActive, ratioOf } from '../lib/display'
 import type { DisplayCol, DisplayId, DisplayKpi, DisplayReport, DisplayRow } from '../lib/display'
+import { searchNote } from '../lib/tableExport'
 import type { ExportCol, ExportTable, ExportTone, ExportValue } from '../lib/tableExport'
 import { HBarChart } from './Charts'
 import type { HBar } from './Charts'
@@ -662,7 +663,7 @@ export default function DisplaySection({
       title: report.title,
       meta: [
         `Agen: ${focusAgent ?? (allAgents ? 'Semua agen' : agentLabel)} · ${dayLabel} · Target ${GE} ${fmtPct(target)}%`,
-        `${filtered.length} dari ${scoped.length} DP / CP${search.all.length ? ` · pencarian "${search.all.join(', ')}"` : ''} · status dinilai pada ${kpi.label}`,
+        `${filtered.length} dari ${scoped.length} DP / CP${searchNote(search.all)} · status dinilai pada ${kpi.label}`,
       ],
       stem: fileStem(),
       cols,

@@ -42,6 +42,7 @@ import SearchBox from './SearchBox'
 import { exactKeysOf, matcherOf, useSearchTerms } from '../lib/searchTerms'
 import type { Findable } from '../lib/searchTerms'
 import Zh from './Zh'
+import { searchNote } from '../lib/tableExport'
 import type { ExportCol, ExportTable, ExportTone, ExportValue } from '../lib/tableExport'
 
 /** The worst-ranking charts list this many, one chart per section. */
@@ -884,14 +885,14 @@ export default function DpSection({
     })
 
     const period = mode === 'mtd' ? 'Pencapaian bulan ini' : `Tanggal ${day.date ? fmtDateFull(day.date) : 'hari terakhir'}`
-    /* Every term, chips included — an export whose row count was cut by a list
-       of fifty codes has to say so, or it reads as a day the region shrank. */
-    const needle = search.all.join(', ')
+    /* `searchNote` gets every term, chips included — an export whose row count was
+       cut by a list of fifty codes has to say so, or it reads as a day the region
+       shrank. */
     return {
       title: basketOn ? 'Perbandingan DP / CP' : 'Daftar DP / CP',
       meta: [
         `Agen: ${allAgents ? 'Semua agen' : agentLabel} · ${period}`,
-        `${filtered.length} dari ${counts.total} DP / CP${needle ? ` · pencarian "${needle}"` : ''}${basketOn ? ' · hanya yang dipilih' : ''}`,
+        `${filtered.length} dari ${counts.total} DP / CP${searchNote(search.all)}${basketOn ? ' · hanya yang dipilih' : ''}`,
       ],
       stem: fileStem(),
       cols,

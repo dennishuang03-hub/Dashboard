@@ -109,6 +109,45 @@ function pdfSafe(s: string): string {
     .trim()
 }
 
+/**
+ * The search, as one short phrase for `meta`: ` · pencarian "A, B, … dan 48 lainnya"`.
+ *
+ * A pasted list can be every site in the network. Written out in full it ran off
+ * the edge of the PDF, and past 32.767 characters, the most one Excel cell may
+ * hold, the whole Excel export was refused. The count says how long the list
+ * was; the rows underneath say what it found.
+ */
+export function searchNote(terms: readonly string[]): string {
+  if (!terms.length) return ''
+  const shown: string[] = []
+  let room = 80
+  for (const t of terms) {
+    if (shown.length && t.length > room) break
+    shown.push(t.length > 80 ? `${t.slice(0, 79)}…` : t)
+    room -= t.length + 2
+  }
+  const more = terms.length - shown.length
+  return ` · pencarian "${shown.join(', ')}${more ? `, … dan ${more.toLocaleString('id-ID')} lainnya` : ''}"`
+}
+
+/**
+ * Waits for an export library, and turns a failed download of it into an
+ * instruction. It fails when the file is gone from the server (the dashboard
+ * was updated while this tab stayed open) or when the connection drops; the
+ * browser's own words for both are "Failed to fetch dynamically imported
+ * module", which tells the person who pressed the button nothing.
+ */
+async function load<T>(lib: Promise<T>): Promise<T> {
+  try {
+    return await lib
+  } catch {
+    throw new Error(
+      'dashboard sudah diperbarui sejak halaman ini dibuka, atau koneksi internet terputus. '
+      + 'Muat ulang halaman ini (Ctrl+Shift+R) lalu coba lagi.',
+    )
+  }
+}
+
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim()
 
 /** Runs of equal, non-empty groups: `[label, start, length]`. */
@@ -146,7 +185,7 @@ function widthOf(t: ExportTable, i: number): number {
 /* ------------------------------------------------------------------ PDF */
 
 export async function exportTablePdf(t: ExportTable): Promise<void> {
-  const [{ jsPDF }, { autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+  const [{ jsPDF }, { autoTable }] = await load(Promise.all([import('jspdf'), import('jspdf-autotable')]))
 
   /* Landscape always; A3 once the table is too wide for A4 to stay legible. */
   const totalWidth = t.cols.reduce((n, _, i) => n + widthOf(t, i), 0)
@@ -276,7 +315,7 @@ const XFMT: Record<ExportKind, string | undefined> = {
 export async function exportTableXlsx(t: ExportTable): Promise<void> {
   /* The package is a CommonJS bundle; depending on the bundler its API arrives
      either on the namespace or on `default`. */
-  const mod = await import('xlsx-js-style')
+  const mod = await load(import('xlsx-js-style'))
   const XLSX = ((mod as unknown as { default?: typeof mod }).default ?? mod) as typeof mod
 
   const n = t.cols.length

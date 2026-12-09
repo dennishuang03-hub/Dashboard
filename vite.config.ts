@@ -132,4 +132,25 @@ function devApi(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), devApi()],
+  build: {
+    rolldownOptions: {
+      output: {
+        /*
+         * The bundler's own small helpers, in a file of their own.
+         *
+         * Left alone they land in the main file, and the Excel and PDF
+         * libraries, which need them, then import the main file by its hashed
+         * name. Every code change renamed the main file, so it renamed those
+         * two as well although nothing in them had changed, and a tab left open
+         * across a deploy asked for a name the server no longer had: Ekspor
+         * Excel and Ekspor PDF failed until the page was reloaded. With the
+         * helpers apart, the libraries keep their names until they are
+         * themselves upgraded.
+         */
+        codeSplitting: {
+          groups: [{ name: 'runtime', test: /rolldown\/runtime|vite\/preload-helper|__vite-browser-external/ }],
+        },
+      },
+    },
+  },
 })
