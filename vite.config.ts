@@ -3,9 +3,10 @@ import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { partOf, sheetNamesOf, sheetsHeader, splitWorkbook } from './api/_lib/xlsxsplit.js'
+import { partHeader, partOf, sheetNamesOf, sheetsHeader, splitWorkbook } from './api/_lib/xlsxsplit.js'
 import { scopeWorkbook } from './api/_lib/agentScope.js'
 import { isAgentName } from './api/_lib/agents.js'
+import type { ReportPart } from './api/_lib/xlsxsplit.js'
 
 /**
  * The API, stood in for while developing.
@@ -95,7 +96,7 @@ function devApi(): Plugin {
              it needs when half the file does not arrive. */
           const part = partOf(new URL(req.url ?? '/', 'http://localhost').searchParams.get('part'))
           const raw = readFileSync(found.path)
-          let bytes: Buffer, sent: string, sheets: string | null
+          let bytes: Buffer, sent: ReportPart, sheets: string | null
           if (isAgentName(DEV_AGENT)) {
             const out = scopeWorkbook(raw, DEV_AGENT, part)
             bytes = out.body
@@ -110,7 +111,7 @@ function devApi(): Plugin {
           res.statusCode = 200
           res.setHeader('Content-Type', XLSX_MIME)
           res.setHeader('Cache-Control', 'no-store')
-          res.setHeader('X-Report-Part', sent)
+          res.setHeader('X-Report-Part', partHeader(sent))
           res.setHeader('X-Report-Filename', encodeURIComponent(found.name))
           if (sheets) res.setHeader('X-Report-Sheets', sheets)
           return res.end(bytes)

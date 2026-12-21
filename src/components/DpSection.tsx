@@ -264,21 +264,6 @@ export default function DpSection({
     () => colGroups.flatMap((g) => g.cols).filter((c) => !c.locked),
     [colGroups],
   )
-  const shownCols = colOptions.reduce((n, c) => n + (hiddenCols.has(c.id) ? 0 : 1), 0)
-  const allColsOn = shownCols === colOptions.length
-
-  const toggleCol = (id: string) => setHiddenCols((prev) => {
-    const next = new Set(prev)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    return next
-  })
-
-  /* `new Set()` rather than a delete pass: the set may still be holding ids from
-     a workbook that is no longer loaded, and clearing it drops those too. */
-  const showEveryCol = () => setHiddenCols(new Set<string>())
-  const hideEveryCol = () => setHiddenCols(new Set(colOptions.map((c) => c.id)))
-
   /** `catKpis` split into contiguous runs, one per section, for the header band. */
   const catRuns = useMemo(() => runsOf(visKpis), [visKpis])
 
@@ -1167,70 +1152,27 @@ export default function DpSection({
             </button>
             <button className={mode === 'mtd' ? 'on' : ''} onClick={() => setMode('mtd')}>Bulanan</button>
           </div>
+          {/*
+            The column switch, as a dropdown like the filters beside it (20
+            December 2026; it was a row of tick boxes along the top of the table).
 
-        </div>
+            It is not a filter and is never disabled with them. The filters choose
+            which *rows* the table is about; this chooses how wide it is, and
+            narrowing a comparison of three sites to the two indicators being
+            argued about is exactly when it is most wanted — which is precisely
+            when the basket has switched the filters off. The trigger shows the
+            count of hidden columns the way a filter shows its own, so "why is
+            TPTW not here?" is answered without opening it.
+          */}
+          <MultiSelect
+            className="colsel" name="Kolom" zh="列" allLabel={`Semua kolom (${colOptions.length})`}
+            popLabel="Kolom yang ditampilkan"
+            options={colGroups.flatMap((g) => g.cols.map((c) => ({
+              value: c.id, label: c.label, zh: c.zh, group: g.label, locked: c.locked,
+            })))}
+            off={hiddenCols} onChange={(next) => setHiddenCols(new Set(next))}
+          />
 
-        {/*
-          The column switch: one tick box per column, laid out along the top of
-          the table in the order the columns appear in it.
-
-          It was a dropdown first, and the dropdown was wrong twice. A 290px
-          panel anchored to its button ran off the edge of a narrow window with
-          no way to reach the rest of it — but the deeper problem is that this is
-          not a menu decision. Which columns you are reading is the state of the
-          table, and hiding that state behind a button means the answer to "why
-          is TPTW not here?" needs a click to find. Spelled out, the boxes *are*
-          the answer: eleven labels, three unticked, nothing to open.
-
-          It is not a filter and is never disabled with them. The filters choose
-          which *rows* the table is about; this chooses how wide it is, and
-          narrowing a comparison of three sites to the two indicators being
-          argued about is exactly when it is most wanted — which is precisely
-          when the basket has the filter bar above switched off.
-        */}
-        <div className="dpcolbar" role="group" aria-label="Kolom yang ditampilkan">
-          <div className="dpcolhead">
-            <span className="dpcoltitle">Kolom <Zh>列</Zh></span>
-            <span className={`dpcoln${allColsOn ? '' : ' off'}`}>
-              <b>{shownCols}</b>/{colOptions.length}
-            </span>
-            {/* One box for the lot, and it carries the third state on purpose:
-                a plain checkbox reading "unticked" over a table showing eight of
-                eleven columns would be describing something that is not true. */}
-            <label className="colchip master">
-              <input
-                type="checkbox"
-                checked={allColsOn}
-                ref={(el) => { if (el) el.indeterminate = shownCols > 0 && !allColsOn }}
-                onChange={(e) => (e.target.checked ? showEveryCol() : hideEveryCol())}
-              />
-              Pilih semua
-            </label>
-          </div>
-
-          <div className="dpcolwrap">
-            {colGroups.map((g) => (
-              <div className="colgrp" key={g.id}>
-                <span className="colgrph">{g.label}</span>
-                {g.cols.map((c) => (
-                  <label
-                    key={c.id}
-                    title={c.locked ? 'Kolom nama selalu ditampilkan' : c.zh || undefined}
-                    className={`colchip${c.locked ? ' locked' : hiddenCols.has(c.id) ? ' off' : ''}`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={c.locked || !hiddenCols.has(c.id)}
-                      disabled={c.locked}
-                      readOnly={c.locked}
-                      onChange={() => toggleCol(c.id)}
-                    />
-                    {c.label}
-                  </label>
-                ))}
-              </div>
-            ))}
-          </div>
         </div>
 
         {/*

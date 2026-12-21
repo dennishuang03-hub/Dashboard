@@ -7,6 +7,8 @@
  *   Display Retur               Monitoring Retur Agent (lower is better)
  *   Display TPTW                Laporan TPTW Retur, Normal & Keseluruhan
  *   Display OTPU                Laporan OTPU & OTFPU Pickup Platform (TikTok)
+ *   Display E-Manifest PU       Laporan Penggunaan E-Manifest Pickup (3 figures)
+ *   Display E-Manifest Retur    Laporan APP & Scan E-Manifest Retur (2 figures)
  *
  * They share one layout, which is what lets one parser and one page serve all
  * of them: a title in A1, a two-row header (row 2 names the column, row 3 dates
@@ -26,7 +28,7 @@ import * as XLSX from 'xlsx'
 import { cellDate, cellText, latin } from './jnt'
 import type { DpKind, DpRow } from './jnt'
 
-export type DisplayId = 'absensi' | 'ttd730' | 'ritase' | 'retur' | 'tptw' | 'otpu'
+export type DisplayId = 'absensi' | 'ttd730' | 'ritase' | 'retur' | 'tptw' | 'otpu' | 'empu' | 'emretur'
 export type DisplayColKind = 'int' | 'pct' | 'delta'
 
 /** A header the sheet merges across several columns — a band over them. */
@@ -39,6 +41,10 @@ export interface DisplayCol {
   zh?: string
   /** the band it sits under; '' for a column with a header of its own */
   group: string
+  /** one day (or week) of several under a shared header — 20/Dec, 19/Dec… —
+   *  which the table heads in the date colour. Not the same as having a
+   *  `group`: in a sectioned tab every column sits under its section's band. */
+  dated?: boolean
   kind: DisplayColKind
   /** a percentage judged against the row's target — shaded green/red */
   scored?: boolean
@@ -163,6 +169,9 @@ export interface DisplayReport {
 export function displayIdOf(sheetName: string): DisplayId | null {
   const n = sheetName.toLowerCase()
   if (!/^\s*display\b/.test(n)) return null
+  /* first: "Display E-Manifest Retur" would otherwise be taken for "Display
+     Retur", and the real Retur page would lose its place to it */
+  if (/manifest/.test(n)) return /retur/.test(n) ? 'emretur' : 'empu'
   if (/absen/.test(n)) return 'absensi'
   if (/730|1200/.test(n)) return 'ttd730'
   if (/ritase/.test(n)) return 'ritase'
@@ -295,8 +304,40 @@ function otpuSection(k: number, p: string, band: string, ok: string): ColSpec[] 
   ]
 }
 
-/** The headline figure of one section, from the columns `tptwSection` or
- *  `otpuSection` finds. */
+/**
+ * One section of the E-Manifest tabs (from 20 December 2026), laid out like an
+ * OTPU section: the day's count over the day's total, under a band of three
+ * dated percentages. Each section names its two counts in its own words —
+ * "Total Success Pickup" / "Total Penggunaan Manifest", "Total Foto Manifest" /
+ * "Foto Valid" — except on the Retur tab, where both sections count over
+ * "Total TTD Retur"; `dn` is which copy of the total this section's is.
+ */
+function emSection(k: number, p: string, band: string, due: string, ok: string, dn = 0): ColSpec[] {
+  return [
+    { id: `${p}_due`, kind: 'int', find: { one: `${due} h-1`, nth: dn } },
+    { id: `${p}_tgt`, kind: 'pct', find: { one: 'target', nth: k } },
+    { id: `${p}_ok`, kind: 'int', find: { one: ok } },
+    { id: `${p}_pct`, kind: 'pct', find: { grp: band, at: 0 } },
+    { id: `${p}_delta`, kind: 'delta', find: { one: 'perbandingan h-1', nth: k } },
+    { id: `${p}_t1`, kind: 'pct', find: { grp: band, at: 1 } },
+    { id: `${p}_t2`, kind: 'pct', find: { grp: band, at: 2 } },
+    { id: `${p}_mdue`, kind: 'int', find: { one: `${due} bulanan`, nth: dn } },
+    { id: `${p}_mok`, kind: 'int', find: { one: `${ok} bulanan` } },
+    { id: `${p}_mpct`, kind: 'pct', find: { one: 'persentase bulanan', nth: k } },
+    { id: `${p}_wpct`, kind: 'pct', find: { grp: 'persentase mingguan', nth: k, at: 0 } },
+    { id: `${p}_wprev`, kind: 'pct', find: { grp: 'persentase mingguan', nth: k, at: 1 } },
+    { id: `${p}_wdelta`, kind: 'delta', find: { one: 'perbandingan mingguan', nth: k } },
+    { id: `${p}_pdue`, kind: 'int', find: { one: due, nth: 2 * dn } },
+    { id: `${p}_pok`, kind: 'int', find: { one: ok, nth: 1 } },
+    { id: `${p}_wdue`, kind: 'int', find: { one: `${due} mingguan`, nth: 2 * dn } },
+    { id: `${p}_wok`, kind: 'int', find: { one: `${ok} mingguan`, nth: 0 } },
+    { id: `${p}_wpdue`, kind: 'int', find: { one: `${due} mingguan`, nth: 2 * dn + 1 } },
+    { id: `${p}_wpok`, kind: 'int', find: { one: `${ok} mingguan`, nth: 1 } },
+  ]
+}
+
+/** The headline figure of one section, from the columns `tptwSection`,
+ *  `otpuSection` or `emSection` finds. */
 function sectionKpi(p: string, id: string, label: string, zh: string, minDue?: number): DisplayKpi {
   return {
     id, label, zh, minDue, targetCol: `${p}_tgt`,
@@ -541,10 +582,47 @@ const SPECS: Record<DisplayId, Spec> = {
       { ...sectionKpi('f', 'otfpu', 'OTFPU (Ontime Gagal Pickup)', 'TT平台揽收失败及时率'), targetCol: undefined, info: true },
     ],
   },
+
+  /* E-Manifest for pickups: how many successful pickups went on a manifest,
+     how many manifest photos passed, and how many failed-pickup photos (POFP)
+     passed — each judged on its own Target column (75%, 70%, 90%). */
+  empu: {
+    label: 'E-Manifest Pickup',
+    zh: '揽收电子交接单',
+    sectioned: true,
+    pickup: true,
+    cols: [
+      ...emSection(0, 'u', '% penggunaan', 'total success pickup', 'total penggunaan manifest'),
+      ...emSection(1, 'p', '% kelulusan foto', 'total foto manifest', 'foto valid'),
+      ...emSection(2, 'g', '% kelulusan pofp', 'total foto pofp', 'pofp valid'),
+    ],
+    kpis: [
+      sectionKpi('u', 'penggunaan', 'Penggunaan E-Manifest PU', '揽收交接单使用率'),
+      sectionKpi('p', 'foto', 'Kelulusan Foto Success Pickup', '揽收交接单照片合格率'),
+      /* failed pickups are few — a median site has tens, not hundreds */
+      sectionKpi('g', 'pofp', 'Kelulusan POFP Gagal Pickup', '揽收失败交接单POFP合格率', 20),
+    ],
+  },
+
+  /* E-Manifest for returns: how many return signatures were taken in the app,
+     and how many were scanned inside the manifest's coverage (90% each). */
+  emretur: {
+    label: 'E-Manifest Retur',
+    zh: '退件电子交接单',
+    sectioned: true,
+    cols: [
+      ...emSection(0, 'a', '% pengunaan app', 'total ttd retur', 'ttd pakai app', 0),
+      ...emSection(1, 's', '% scan dlm cakupan', 'total ttd retur', 'jml dlm cakupan', 1),
+    ],
+    kpis: [
+      sectionKpi('a', 'app', 'Penggunaan APP TTD Retur', '退件签收APP使用率'),
+      sectionKpi('s', 'scan', 'Scan Dlm Cakupan E-Manifest', '退件电子清单范围内扫描率'),
+    ],
+  },
 }
 
 /** Rail order, and the order the pages are numbered in. */
-export const DISPLAY_ORDER: DisplayId[] = ['absensi', 'ttd730', 'ritase', 'retur', 'tptw', 'otpu']
+export const DISPLAY_ORDER: DisplayId[] = ['absensi', 'ttd730', 'ritase', 'retur', 'tptw', 'otpu', 'empu', 'emretur']
 
 /* ------------------------------------------------------------ helpers */
 
@@ -818,6 +896,7 @@ export function parseDisplaySheet(id: DisplayId, sheet: string, ws: XLSX.WorkShe
         label: dated ? subs[i] || `Kolom ${i + 1}` : latinOf(raw),
         zh: dated ? undefined : zhOf(raw) || undefined,
         group,
+        dated: dated || undefined,
         kind,
         scored: kind === 'pct',
         detail: kind === 'int' && !keep.has(cid),
@@ -1015,6 +1094,12 @@ export function attachDpInfo(reports: DisplayReport[], dps: DpRow[]): DisplayRep
 /**
  * A ratio over a set of rows, in percent — the figure the workbook would print
  * for exactly those rows. `null` when there is nothing to divide by.
+ *
+ * Capped at 100%, as the workbook caps it. The count on top can outrun the one
+ * below — E-Manifest PU counts manifests used against pickups made, and on 20
+ * December 380 drop points used more manifests than they had pickups — and the
+ * workbook prints those, and the agents made of them, as 100%: JAKARTA is 100%
+ * on "Pencapaian E-Manifest PU", not the 102.41% its raw sums give.
  */
 export function ratioOf(rows: DisplayRow[], r: Ratio | undefined): number | null {
   if (!r) return null
@@ -1023,7 +1108,7 @@ export function ratioOf(rows: DisplayRow[], r: Ratio | undefined): number | null
     n += row.vals[r[0]] ?? 0
     d += row.vals[r[1]] ?? 0
   }
-  return d > 0 ? (n / d) * 100 : null
+  return d > 0 ? Math.min(100, (n / d) * 100) : null
 }
 
 /** A row has nothing to judge when the denominator of the headline is zero. */

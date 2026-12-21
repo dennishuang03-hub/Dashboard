@@ -41,12 +41,15 @@ import { inflateRawSync } from 'node:zlib'
  *   boot    what the first screen needs: daily minus the Display and RM tabs
  *   extra   the Display and RM tabs alone, fetched once the first screen is up
  *   full    the file untouched
+ *   tabs:…  the named Display / RM tabs alone — `tabs:` then a JSON array of
+ *           their names. What a Display page fetches when it is opened, so it
+ *           downloads and unpacks its own tab rather than all of `extra`.
  *
  * `boot` + `extra` is `daily`, split so the page can open on the first third of
  * the download: the four Display tabs are most of the file and are only read
  * when one of their pages is opened.
  */
-export type ReportPart = 'daily' | 'boot' | 'extra' | 'full'
+export type ReportPart = 'daily' | 'boot' | 'extra' | 'full' | `tabs:${string}`
 
 /**
  * The tabs `extra` carries and `boot` leaves out. The same tests as
@@ -269,7 +272,8 @@ export function tabInPart(name: string, part: ReportPart): boolean {
   if (part === 'full' || part === 'daily') return true
   if (WORKING_TAB_RE.test(name)) return false
   if (part === 'boot') return !isLazyTab(name)
-  return isLazyTab(name)
+  if (part === 'extra') return isLazyTab(name)
+  return isLazyTab(name) && tabsOf(part).includes(name)
 }
 
 /**
@@ -334,7 +338,31 @@ export function sheetNamesOf(bytes: Buffer): string[] | null {
 export const sheetsHeader = (names: string[] | null): string | null =>
   names ? encodeURIComponent(JSON.stringify(names)) : null
 
-/** `?part=` as one of the understood values; anything else is `daily`. */
+/** `X-Report-Part`: a `tabs:` part as plain `tabs` — a header must be Latin-1,
+ *  and a tab name need not be. */
+export const partHeader = (part: ReportPart): string => (part.startsWith('tabs:') ? 'tabs' : part)
+
+/** The tab names a `tabs:` part asks for; none for anything else. */
+function tabsOf(part: string): string[] {
+  if (!part.startsWith('tabs:')) return []
+  try {
+    const v: unknown = JSON.parse(part.slice(5))
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * `?part=` as one of the understood values; anything else is `daily`. A `tabs:`
+ * part is kept only when it names 1–32 tabs, and is rewritten in a fixed form
+ * (sorted, no repeats) so the same request always makes the same cache key.
+ */
 export function partOf(raw: string | null): ReportPart {
-  return raw === 'full' || raw === 'boot' || raw === 'extra' ? raw : 'daily'
+  if (raw === 'full' || raw === 'boot' || raw === 'extra') return raw
+  if (raw?.startsWith('tabs:') && raw.length <= 4096) {
+    const names = [...new Set(tabsOf(raw))].sort()
+    if (names.length >= 1 && names.length <= 32) return `tabs:${JSON.stringify(names)}`
+  }
+  return 'daily'
 }

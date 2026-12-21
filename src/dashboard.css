@@ -659,7 +659,7 @@ tbody td .zh{opacity:.9}
   /* The rail slides and the page beside it shifts — the largest movement on the
      screen, and the one most worth switching off when asked to. The rest are
      small, but "reduce motion" is a request, not a severity threshold. */
-  .sidebar,.main,.sbscrim,.ms-caret,.btn,.colchip,.legend button,
+  .sidebar,.main,.sbscrim,.ms-caret,.btn,.legend button,
   input[type=checkbox],input[type=checkbox]::before,
   input[type=radio],input[type=radio]::before,
   ::-webkit-scrollbar-thumb{transition:none}
@@ -962,6 +962,10 @@ table.dxgrid thead tr.catrow th.dxdate.seam{border-left:2px solid #4A4A4A}
 table.dxgrid thead tr.catrow th.dxdate:hover{background:#FFB15E}
 /* the column the page is judged on: a red underline, which amber cannot hide */
 table.dxgrid thead tr.catrow th.dxdate.dxkey{box-shadow:inset 0 -3px 0 var(--jt-red)}
+/* A count column ("Total TTD Retur H-1") holds short numbers, so the browser
+   shrank it to them and its heading wrapped one word a line, five or six lines
+   deep. Wide enough for two lines; the dates keep their own narrow width. */
+table.dxgrid thead tr.catrow th.cat:not(.dxdate){min-width:88px}
 
 /* ---------- Display tables: one heading per RM ----------
 
@@ -1519,56 +1523,22 @@ body.shooting .rmzero,body.shooting .zerotoggle{display:none !important}
 
 /* ---------- the column switch ----------
 
-   A row of tick boxes across the top of the table, not a dropdown. It was a
-   dropdown first: a 290px popover anchored to its button, which on a narrow
-   window opened off the edge of the screen with no way to reach the rest of it.
+   A dropdown in the filter bar since 20 December 2026, the same `.ms` chip as
+   the filters beside it (it was a row of tick boxes along the top of the table).
+   What it adds is a heading per section of columns, and the name column shown
+   ticked and greyed — present, and not up for discussion.
 
-   Laid out flat it cannot be clipped, and it stops being something to remember
-   to open. Which columns are switched on is the state of the table, and the
-   boxes are that state written down — eleven labels with three unticked answers
-   "why is TPTW not here?" without a click.
-
-   Its own band below the filters rather than inside them, because it is not a
-   filter: the bar above chooses which rows the table is about, this one chooses
-   how wide it is. */
-.dpcolbar{
-  display:flex;flex-direction:column;gap:7px;
-  padding:9px 13px;border-bottom:1px solid var(--line);background:var(--card-2);
+   It opens leftwards from the end of the bar, and its list is taller than a
+   filter's: thirteen columns under four headings. */
+.ms.colsel .ms-pop{left:auto;right:0;max-height:min(480px,70vh)}
+.ms-grp{
+  padding:8px 8px 3px;
+  font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--ink-3);
 }
-.dpcolhead{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.dpcoltitle{
-  font-size:12px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;color:var(--ink-3);
-}
-.dpcoltitle .zh{text-transform:none;letter-spacing:0}
-
-.dpcolwrap{display:flex;flex-wrap:wrap;gap:7px 16px;align-items:center}
-/* a section's columns stay together as one cluster, so the row reads in the
-   same groups the header band draws above the table */
-.colgrp{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
-.colgrph{
-  font-size:11px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;
-  color:var(--ink-3);margin-right:1px;
-}
-.colchip{
-  display:inline-flex;align-items:center;gap:7px;white-space:nowrap;cursor:pointer;
-  border:1.5px solid var(--line);border-radius:99px;padding:4px 12px 4px 9px;
-  background:var(--card);color:var(--ink);font-size:12.5px;font-weight:700;
-  transition:border-color .13s ease,background .13s ease,color .13s ease;
-}
-.colchip:hover{border-color:var(--jt-red);background:var(--card-3)}
-/* the whole chip lights up when the box inside it has the keyboard, so the
-   target is the chip you are reading rather than a 15px square inside it */
-.colchip:has(input:focus-visible){border-color:var(--jt-red-lit);background:var(--card-3)}
-/* A switched-off column is drawn as an outline rather than a filled chip, so
-   which ones are off is legible from the shape alone — the tick box is 15px and
-   at arm's length the fill is what you actually see. */
-.colchip.off{background:transparent;color:var(--ink-3);border-style:dashed}
-.colchip.master{border-color:var(--jt-red);font-weight:800}
-.colchip.master:hover{border-color:var(--jt-red-lit)}
-/* the name column: present, ticked, and not up for discussion */
-.colchip.locked{opacity:.55;cursor:default;border-style:dotted}
-.colchip.locked:hover{background:var(--card);border-color:var(--line)}
-.colchip.locked input{cursor:default}
+.ms-item:first-child .ms-grp{padding-top:3px}
+.ms-row.locked{opacity:.55;cursor:default}
+.ms-row.locked:hover{background:transparent}
+.ms-row.locked input{cursor:default}
 
 /* The grid is wider than the panel by design: 8 category columns plus identity
    never fit at full type size, and shrinking the type to make them fit is worse
@@ -1962,7 +1932,6 @@ body.shooting .main,body.shooting .sidebar{transition:none !important}
 body.shooting .toolbar,
 body.shooting .tipbox,
 body.shooting .dpfilters,
-body.shooting .dpcolbar,
 body.shooting .dpmore,
 /* The selection bar is two buttons and a count. `body.shooting .btn` takes the
    buttons, which used to leave a red-edged strip holding "3 dipilih" and a wide
@@ -2578,10 +2547,9 @@ body.shoot-table .dptable .body table.dpgrid{min-width:100% !important}
   .stleg-note{display:none}
   .dpfilters .seg{justify-content:stretch}
   .dpfilters .seg button{flex:1}
-  /* the chips already wrap; only the padding and the gaps need to come in */
-  .dpcolbar{padding:9px 10px;gap:6px}
-  .dpcolwrap{gap:6px 10px}
-  .colgrph{flex:1 1 100%;margin:2px 0 0}
+  /* the column switch takes the whole last row, and its panel the whole width */
+  .dpfilters .ms.colsel{flex:1 1 100%}
+  .dpfilters .ms.colsel .ms-pop{left:0;right:0;max-width:none}
   /* Count on its own line, then the two actions splitting the width evenly.
      Side by side they would each get about 120px, which is not enough for
      "Tampilkan yang dipilih" and would truncate the one button the bar exists
@@ -3025,14 +2993,13 @@ body.shoot-table .dptable .body table.dpgrid{min-width:100% !important}
 [data-theme="light"] .dphead .dpday em{color:#FFE2BE}
 
 /* ---------- filters, chips and popovers ---------- */
-[data-theme="light"] .colchip{background:#fff}
 /* The FR / AG marks and the site codes are identifiers, not results — they take
    the page's blue and violet accents so they stop reading as another status. */
 [data-theme="light"] .ptag.agent{background:var(--accent)}
 [data-theme="light"] .ptag.franchise{background:var(--violet)}
 [data-theme="light"] .dpcode{background:var(--accent-soft);color:var(--accent-ink)}
-[data-theme="light"] .dpcoltitle,[data-theme="light"] .colgrph{color:#5E6C88}
-[data-theme="light"] .dpcolbar,[data-theme="light"] .dpfilters{
+[data-theme="light"] .ms-grp{color:#5E6C88}
+[data-theme="light"] .dpfilters{
   background:linear-gradient(180deg,#F8FAFE 0%,var(--card-2) 100%);
 }
 /* The rail is the one full-height surface on the page; a flat white column
@@ -3043,7 +3010,6 @@ body.shoot-table .dptable .body table.dpgrid{min-width:100% !important}
 [data-theme="light"] .sbgh{color:#5E6C88}
 [data-theme="light"] .sbitem.sbtheme .navico{color:var(--accent)}
 [data-theme="light"] .sbbrand-n{color:var(--ink-2)}
-[data-theme="light"] .colchip.locked:hover{background:#fff}
 [data-theme="light"] .ms-btn:hover{border-color:#B9C2D0}
 [data-theme="light"] .ms-btn.filtered{color:var(--ink)}
 [data-theme="light"] .ms-pop{border-color:var(--line);box-shadow:var(--shadow)}
@@ -3189,7 +3155,7 @@ body.shoot-table .dptable .body table.dpgrid{min-width:100% !important}
      PDF carries the same information as the on-screen dashboard */
   .toolbar,.dropzone,.legend button.off,.filechip,.tipbox,
   .sidebar,.sbscrim,.navbtn,
-  .dpfilters,.dpcolbar,.dpmore{display:none !important}
+  .dpfilters,.dpmore{display:none !important}
   .main,.app.mini .main{margin-left:0 !important}
   .dpscroll{overflow:visible !important;max-height:none !important}
   .chartscroll{overflow:visible !important}

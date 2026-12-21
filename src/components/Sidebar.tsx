@@ -40,6 +40,7 @@ import type { Theme } from '../lib/theme'
 export type IconName =
   | 'grid' | 'pin' | 'clock' | 'check' | 'trend' | 'bars' | 'users' | 'db' | 'gear'
   | 'logout' | 'collapse' | 'expand' | 'close' | 'menu' | 'sun' | 'moon' | 'undo' | 'award' | 'truck' | 'box'
+  | 'clipboard' | 'scan'
 
 export interface NavItem {
   id: string
@@ -120,6 +121,19 @@ function Icon({ name }: { name: IconName }) {
         <g {...p}>
           <path d="M12 3l8.4 4.6v8.8L12 21l-8.4-4.6V7.6z" />
           <path d="M3.6 7.6L12 12.2l8.4-4.6M12 12.2V21" />
+        </g>
+      )}
+      {/* a manifest: a clipboard with its list */}
+      {name === 'clipboard' && (
+        <g {...p}>
+          <rect x="5" y="4.5" width="14" height="16.5" rx="2" />
+          <path d="M9 4.5V3.4h6v1.1M8.6 10.2h6.8M8.6 13.6h6.8M8.6 17h4" />
+        </g>
+      )}
+      {/* a scan: the four corners of a viewfinder, and the line across */}
+      {name === 'scan' && (
+        <g {...p}>
+          <path d="M4 8.5V5.5A1.5 1.5 0 0 1 5.5 4h3M15.5 4h3A1.5 1.5 0 0 1 20 5.5v3M20 15.5v3a1.5 1.5 0 0 1-1.5 1.5h-3M8.5 20h-3A1.5 1.5 0 0 1 4 18.5v-3M4 12h16" />
         </g>
       )}
       {name === 'trend' && (

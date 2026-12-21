@@ -21,6 +21,7 @@ import { attachDpInfo, displayTabs, parseDisplaySheet } from './lib/display'
 import type { DisplayId, DisplayReport, DisplayTab } from './lib/display'
 import { attachRetur, parseRmSheet, rmTabs } from './lib/rm'
 import type { RmPeriod, RmReport } from './lib/rm'
+import { earlyOr } from './lib/prefetch'
 import type { Identity } from './lib/session'
 import type { Theme } from './lib/theme'
 import './dashboard.css'
@@ -48,7 +49,10 @@ const VIEW_RM = 'rm'
 
 type View = typeof VIEW_AGEN | typeof VIEW_DP | typeof VIEW_RM | `${typeof VIEW_DX}${DisplayId}`
 
-const DX_ICON: Record<DisplayId, IconName> = { absensi: 'users', ttd730: 'clock', ritase: 'check', retur: 'undo', tptw: 'truck', otpu: 'box' }
+const DX_ICON: Record<DisplayId, IconName> = {
+  absensi: 'users', ttd730: 'clock', ritase: 'check', retur: 'undo', tptw: 'truck', otpu: 'box',
+  empu: 'clipboard', emretur: 'scan',
+}
 
 /** Below this the rail goes off-canvas and the hamburger appears. */
 const DRAWER_BP = 900
@@ -98,6 +102,22 @@ function reportSheets(res: Response): string[] | null {
  * Pass a value on after a short pause — long enough for a "Memuat" panel to
  * paint before a read that holds the main thread for a moment.
  */
+/** `name`'s download from `cache`, started now if it is not there; dropped
+ *  again if it fails, so the next ask retries rather than repeating the error. */
+function cachedTab(
+  cache: Map<string, Promise<ArrayBuffer>>, name: string,
+  run: (names: string[]) => Promise<ArrayBuffer>,
+): Promise<ArrayBuffer> {
+  let p = cache.get(name)
+  if (!p) {
+    const made = run([name])
+    cache.set(name, made)
+    made.catch(() => { if (cache.get(name) === made) cache.delete(name) })
+    p = made
+  }
+  return p
+}
+
 const afterPaint = <T,>(v: T): Promise<T> => new Promise((r) => setTimeout(() => r(v), 50))
 
 function reportName(res: Response): string {
@@ -157,15 +177,17 @@ export default function Dashboard({
    * The bytes the Display and RM tabs are read from, for those later reads.
    *
    * On startup the server sends only what the first screen needs (`?part=boot`,
-   * a third of the file) and the Display and RM tabs follow as a second download
-   * (`?part=extra`), started in the background once the dashboard is up. This is
-   * that second download — a promise, so a page opened before it lands simply
-   * waits for it. For an uploaded file, or a server that sent everything, it is
-   * the same bytes as the first.
+   * an eighth of the file). Each Display or RM page then fetches its own tabs
+   * (`getTabs` below); this is the fallback when that fails — every Display and
+   * RM tab at once (`?part=extra`), fetched once and shared. For an uploaded
+   * file, or a server that sent everything, it is the same bytes as the first.
    */
   const extraRef = useRef<Promise<ArrayBuffer> | null>(null)
   /* how to get them — set with each loaded file */
   const extraFetch = useRef<(() => Promise<ArrayBuffer>) | null>(null)
+  /* How to get some of those tabs alone (`?part=tabs:…`), when the server split
+     the file. Unset for an uploaded file, which is all in memory already. */
+  const tabsFetch = useRef<((names: string[]) => Promise<ArrayBuffer>) | null>(null)
   /** The Display and RM tabs' bytes: fetched once, shared, retried after a failure. */
   const getExtra = useCallback((): Promise<ArrayBuffer> => {
     if (extraRef.current) return extraRef.current
@@ -176,6 +198,48 @@ export default function Dashboard({
     p.catch(() => { if (extraRef.current === p) extraRef.current = null })
     return p
   }, [])
+  /**
+   * The bytes holding `names`. A page asks for its own tabs only: one Display
+   * tab is a few hundred kilobytes, where the whole set of them is several
+   * megabytes and, worse, tens of megabytes to unpack — SheetJS unpacks every
+   * tab of whatever it is given, even to read one. Falls back to the whole set
+   * if the small download fails.
+   *
+   * A single Display tab comes from `tabCache` — downloaded in the background
+   * by the effect below, or now if the page is opened before its turn.
+   */
+  const getTabs = useCallback((names: string[]): Promise<ArrayBuffer> => {
+    const run = tabsFetch.current
+    if (!run || !names.length) return getExtra()
+    if (names.length > 1) return run(names).catch(() => getExtra())
+    return cachedTab(tabCache.current, names[0], run).catch(() => getExtra())
+  }, [getExtra])
+  /* Each Display tab's own download, by sheet name. Emptied with each loaded
+     file; a failed download leaves it so the next ask tries again. */
+  const tabCache = useRef(new Map<string, Promise<ArrayBuffer>>())
+  /*
+   * Download the Display tabs in the background, one after another in rail
+   * order, once the first screen has settled — so a page opened a little later
+   * is read from memory, without a wait for the network. One at a time so a
+   * page opened meanwhile is never queued behind all the others: its own
+   * download starts at once (`getTabs`). The same bytes in all as the single
+   * background download this replaced, and none of it is read until its page
+   * is opened.
+   */
+  useEffect(() => {
+    const run = tabsFetch.current
+    if (!run || !dxTabs.length) return
+    const cache = tabCache.current
+    let dead = false
+    const timer = setTimeout(async () => {
+      for (const t of dxTabs) {
+        /* a newer file arrived meanwhile: its tabs are not these */
+        if (dead || tabsFetch.current !== run) return
+        await cachedTab(cache, t.sheet, run).catch(() => {})
+      }
+    }, 1500)
+    return () => { dead = true; clearTimeout(timer) }
+  }, [dxTabs])
   /* The RM Pencapaian tabs, by period, known from the sheet names — and the
      sheet Retur is computed from. Read together the first time the page is
      opened: absent while not yet read, `null` when nothing could be read. */
@@ -279,6 +343,8 @@ export default function Dashboard({
     knownNames?: string[] | null,
     /** where the Display and RM tabs are; the same bytes when omitted */
     extra?: () => Promise<ArrayBuffer>,
+    /** where some of them are alone, when the server can send them that way */
+    tabs?: (names: string[]) => Promise<ArrayBuffer>,
   ) => {
     try {
       /*
@@ -295,6 +361,8 @@ export default function Dashboard({
       const mdl = parseWorkbook(wb)
       extraRef.current = null
       extraFetch.current = extra ?? (() => Promise.resolve(buf))
+      tabsFetch.current = tabs ?? null
+      tabCache.current.clear()
       setModel(mdl)
       setDxTabs(displayTabs(names))
       setDxRead({})
@@ -313,6 +381,8 @@ export default function Dashboard({
     } catch (ex) {
       extraRef.current = null
       extraFetch.current = null
+      tabsFetch.current = null
+      tabCache.current.clear()
       setModel(null)
       setDxTabs([])
       setDxRead({})
@@ -338,7 +408,7 @@ export default function Dashboard({
     const tab = dxTab
     const dps = model.dps
     let dead = false
-    getExtra().then(afterPaint).then((buf) => {
+    getTabs([tab.sheet]).then(afterPaint).then((buf) => {
       if (dead) return
       let rep: DisplayReport | null = null
       try {
@@ -349,7 +419,7 @@ export default function Dashboard({
       setDxRead((prev) => ({ ...prev, [tab.id]: rep }))
     }, () => { if (!dead) setDxRead((prev) => ({ ...prev, [tab.id]: null })) })
     return () => { dead = true }
-  }, [dxTab, dxRead, model, getExtra])
+  }, [dxTab, dxRead, model, getTabs])
 
   /**
    * Read the RM tabs the first time Pencapaian RM is opened — all three periods
@@ -360,12 +430,12 @@ export default function Dashboard({
   useEffect(() => {
     if (!onRm || rmRead !== undefined) return
     const { tabs, retur } = rmSheets
+    const names = [...Object.values(tabs), ...(retur ? [retur] : [])] as string[]
     let dead = false
-    getExtra().then(afterPaint).then((buf) => {
+    getTabs(names).then(afterPaint).then((buf) => {
       if (dead) return
       let out: Partial<Record<RmPeriod, RmReport>> | null = null
       try {
-        const names = [...Object.values(tabs), ...(retur ? [retur] : [])] as string[]
         const wb = readWorkbookSheets(buf, names)
         let ret: DisplayReport | null = null
         try { ret = retur ? parseDisplaySheet('retur', retur, wb.Sheets[retur]) : null } catch { ret = null }
@@ -377,7 +447,7 @@ export default function Dashboard({
       setRmRead(out)
     }, () => { if (!dead) setRmRead(null) })
     return () => { dead = true }
-  }, [onRm, rmRead, rmSheets, getExtra])
+  }, [onRm, rmRead, rmSheets, getTabs])
 
   /* The four Display tabs for the pop-out's DP list. Without column styles —
      the pop-out reads figures, not which columns the sheet hides. */
@@ -385,21 +455,22 @@ export default function Dashboard({
     if (!rmDpWanted || rmDp !== undefined) return
     const tabs = dxTabs
     let dead = false
-    getExtra().then(afterPaint).then((buf) => {
+    /* Tab by tab, so the downloads the background has already made are used
+       as they are; one that fails leaves only its own tab out. */
+    Promise.all(tabs.map((t) => getTabs([t.sheet]).catch(() => null))).then(afterPaint).then((bufs) => {
       if (dead) return
       let out: Partial<Record<DisplayId, DisplayReport>> | null = null
-      try {
-        const wb = readWorkbookSheets(buf, tabs.map((t) => t.sheet))
-        for (const t of tabs) {
-          let rep: DisplayReport | null = null
-          try { rep = parseDisplaySheet(t.id, t.sheet, wb.Sheets[t.sheet]) } catch { rep = null }
-          if (rep) (out ??= {})[t.id] = rep
-        }
-      } catch { out = null }
+      tabs.forEach((t, i) => {
+        const buf = bufs[i]
+        if (!buf) return
+        let rep: DisplayReport | null
+        try { rep = parseDisplaySheet(t.id, t.sheet, readWorkbookSheets(buf, [t.sheet]).Sheets[t.sheet]) } catch { rep = null }
+        if (rep) (out ??= {})[t.id] = rep
+      })
       setRmDp(out)
-    }, () => { if (!dead) setRmDp(null) })
+    })
     return () => { dead = true }
-  }, [rmDpWanted, rmDp, dxTabs, getExtra])
+  }, [rmDpWanted, rmDp, dxTabs, getTabs])
 
   const handleFile = useCallback((f: File | undefined | null) => {
     if (!f) return
@@ -417,8 +488,11 @@ export default function Dashboard({
     /* One part of the report. A 401 means the session expired while the tab sat
        open: the user goes back to the login screen rather than being shown a
        read error about a file they are no longer allowed to read. */
-    const fetchPart = async (part: 'boot' | 'extra') => {
-      const res = await fetch(`${REPORT_URL}?part=${part}`, { credentials: 'same-origin' })
+    const fetchPart = async (part: string) => {
+      const url = `${REPORT_URL}?part=${encodeURIComponent(part)}`
+      const init: RequestInit = { credentials: 'same-origin' }
+      /* the first part is usually on its way already — public/boot.js */
+      const res = await (part === 'boot' ? earlyOr('boot', url, init) : fetch(url, init))
       if (res.status === 401) {
         if (!cancelled) onSignedOut()
         throw new Error('Sesi berakhir.')
@@ -448,12 +522,16 @@ export default function Dashboard({
         const extra = split
           ? () => fetchPart('extra').then((r) => r.arrayBuffer())
           : undefined
+        /* A server that does not know `tabs:` sends `daily` — every tab, so the
+           page still gets what it asked for, only more slowly. */
+        const tabs = split
+          ? (names: string[]) => fetchPart(`tabs:${JSON.stringify(names)}`).then((r) => r.arrayBuffer())
+          : undefined
         if (cancelled) return
-        loadBuffer(buf, reportName(res), reportSheets(res), extra)
-        /* Start the second download now, in the background, so the Display and
-           RM pages are usually ready by the time anyone opens one. Nothing is
-           read from it until then. */
-        if (split) setTimeout(() => { getExtra().catch(() => {}) }, 0)
+        loadBuffer(buf, reportName(res), reportSheets(res), extra, tabs)
+        /* Nothing more is fetched until a Display or RM page is opened: each
+           then downloads its own tabs, which arrive faster than the whole set
+           could be unpacked even if it were already here. */
       } catch (ex) {
         if (!cancelled) setErr(`Laporan di server tidak dapat dibaca: ${(ex as Error).message}`)
       } finally {
@@ -462,7 +540,7 @@ export default function Dashboard({
     })()
 
     return () => { cancelled = true }
-  }, [loadBuffer, onSignedOut, getExtra])
+  }, [loadBuffer, onSignedOut])
 
   /**
    * End the session on the server, not just in this tab.

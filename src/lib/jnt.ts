@@ -447,6 +447,27 @@ const PLATFORM_ALIASES: [RegExp, string][] = [
 ]
 const NON_PLATFORM_RE = /non[\s-]*(platform|e-?commerce)|非平台/i
 
+/**
+ * The two E-Manifest tabs (from 20 December 2026): "Pencapaian E-Manifest PU"
+ * (three figures) and "Pencapaian E-Manifest Retur" (two). Their headers say
+ * "Pickup", "揽收", "Retur" and "揽收失败", so left to the rules above they were
+ * filed as PICKUP NON-ECOMMERCE, RETUR COD NON-ECOMMERCE and OTFPU TIKTOK — two
+ * extra Pickup cards and two extra Retur cards on Data Agen, each showing an
+ * E-Manifest figure under the wrong name. A column under an E-Manifest band is
+ * named from this list or not at all.
+ *
+ * Order matters: the APP figure's Mandarin is "…APP使用率", which the last rule
+ * would also take.
+ */
+const EMANIFEST_RE = /e-?manifest|交接单|电子清单/i
+const EMANIFEST_ALIASES: [RegExp, string][] = [
+  [/pofp/i, 'POFP GAGAL PICKUP'],
+  [/foto|照片/i, 'FOTO SUCCESS PICKUP'],
+  [/scan|扫描|cakupan/i, 'SCAN E-MANIFEST RETUR'],
+  [/\bapp\b/i, 'PENGGUNAAN APP RETUR'],
+  [/penggunaan|使用率/i, 'PENGGUNAAN E-MANIFEST PU'],
+]
+
 export interface KpiSection {
   id: string
   label: string
@@ -494,6 +515,19 @@ export const KPI_SECTIONS: KpiSection[] = [
       'RETUR COD NON-ECOMMERCE',
     ],
   },
+  {
+    /* From the two "Pencapaian E-Manifest" tabs, 20 December 2026 */
+    id: 'emanifest',
+    label: 'E-Manifest',
+    zh: '电子交接单质量',
+    labels: [
+      'PENGGUNAAN E-MANIFEST PU',
+      'FOTO SUCCESS PICKUP',
+      'POFP GAGAL PICKUP',
+      'PENGGUNAAN APP RETUR',
+      'SCAN E-MANIFEST RETUR',
+    ],
+  },
 ]
 
 /**
@@ -508,7 +542,12 @@ export const DP_ONLY_LABELS: readonly string[] = KPI_SECTIONS.flatMap((s) => s.d
  * summary tab; Display ALL DP has no OTPU column, so the DP page has nothing
  * to show or score for it. (Per-site OTPU is on the Display OTPU page.)
  */
-export const AGENT_ONLY_LABELS: readonly string[] = ['OTPU TIKTOK']
+export const AGENT_ONLY_LABELS: readonly string[] = [
+  'OTPU TIKTOK',
+  /* E-Manifest: per site on its two Display pages, not in Display ALL DP */
+  'PENGGUNAAN E-MANIFEST PU', 'FOTO SUCCESS PICKUP', 'POFP GAGAL PICKUP',
+  'PENGGUNAAN APP RETUR', 'SCAN E-MANIFEST RETUR',
+]
 
 /**
  * The categories that actually exist in the report, in display order. Anything
@@ -542,6 +581,11 @@ export const CATEGORY_ZH: Record<string, string> = {
   'PERSENTASE TTD': '全天签收率',
   'PICKUP NON-ECOMMERCE': '非平台揽收及时率',
   'RETUR COD NON-ECOMMERCE': '非平台COD退件率',
+  'PENGGUNAAN E-MANIFEST PU': '揽收交接单使用率',
+  'FOTO SUCCESS PICKUP': '揽收交接单照片合格率',
+  'POFP GAGAL PICKUP': '揽收失败交接单POFP合格率',
+  'PENGGUNAAN APP RETUR': '退件签收APP使用率',
+  'SCAN E-MANIFEST RETUR': '退件电子清单范围内扫描率',
 }
 
 /**
@@ -745,6 +789,11 @@ export const HIGHER_IS_BETTER = new Set([
   'PERSENTASE TTD',
   'PICKUP NON-ECOMMERCE',
   'OTPU TIKTOK',
+  'PENGGUNAAN E-MANIFEST PU',
+  'FOTO SUCCESS PICKUP',
+  'POFP GAGAL PICKUP',
+  'PENGGUNAAN APP RETUR',
+  'SCAN E-MANIFEST RETUR',
   'TTD',
 ])
 export const LOWER_IS_BETTER = new Set([
@@ -753,6 +802,10 @@ export const LOWER_IS_BETTER = new Set([
 
 export function shortLabel(name: string, group = ''): string {
   const combined = `${group} ${name}`
+  if (EMANIFEST_RE.test(combined)) {
+    for (const [re, out] of EMANIFEST_ALIASES) if (re.test(name)) return out
+    return latin(name).toUpperCase().slice(0, 34) || 'KPI'
+  }
   if (!NON_PLATFORM_RE.test(combined)) {
     for (const [re, out] of PLATFORM_ALIASES) if (re.test(name)) return out
   }

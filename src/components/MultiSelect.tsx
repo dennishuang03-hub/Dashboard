@@ -48,10 +48,16 @@ export interface MsOption {
    * a name rather than as a plate of their own — the FR / AG model marker.
    */
   tag?: { cls: string; text: string }
+  /** a heading drawn above the first option of each run with the same group —
+   *  the column switch's Identitas / Ketepatan Waktu / … */
+  group?: string
+  /** always on and not switchable (the DP / CP name column): drawn ticked and
+   *  greyed, and counted in neither half of "10 / 13" */
+  locked?: boolean
 }
 
 export default function MultiSelect({
-  name, zh, allLabel, options, off, onChange, disabled,
+  name, zh, allLabel, options: all, off, onChange, disabled, className = '', popLabel,
 }: {
   /** what the filter is about, for the trigger and the aria label — "Jenis layanan" */
   name: string
@@ -63,7 +69,14 @@ export default function MultiSelect({
   off: ReadonlySet<string>
   onChange: (next: ReadonlySet<string>) => void
   disabled?: boolean
+  /** extra class on the wrapper, for placing one instance */
+  className?: string
+  /** the panel heading, when it should say more than `name` */
+  popLabel?: string
 }) {
+  /* The locked ones are shown but are not choices: nothing below counts them,
+     and "Pilih semua" cannot try to switch them off. */
+  const options = all.filter((o) => !o.locked)
   const [open, setOpen] = useState(false)
   const wrapRef = useRef<HTMLDivElement>(null)
   const btnRef = useRef<HTMLButtonElement>(null)
@@ -129,7 +142,7 @@ export default function MultiSelect({
     : `${name} · ${on.length} dari ${options.length}`
 
   return (
-    <div className={`ms${open ? ' open' : ''}`} ref={wrapRef}>
+    <div className={`ms${open ? ' open' : ''}${className ? ` ${className}` : ''}`} ref={wrapRef}>
       <button
         type="button"
         ref={btnRef}
@@ -156,7 +169,7 @@ export default function MultiSelect({
       {open && (
         <div className="ms-pop" role="group" aria-label={name}>
           <div className="ms-head">
-            <span className="ms-title">{name}<Zh>{zh ?? ''}</Zh></span>
+            <span className="ms-title">{popLabel ?? name}<Zh>{zh ?? ''}</Zh></span>
             <span className={`ms-count${allOn ? '' : ' off'}`}>
               <b>{on.length}</b>/{options.length}
             </span>
@@ -176,11 +189,20 @@ export default function MultiSelect({
           </label>
 
           <div className="ms-list">
-            {options.map((o) => {
-              const ticked = !off.has(o.value)
+            {all.map((o, i) => {
+              const ticked = o.locked || !off.has(o.value)
+              const head = o.group && o.group !== all[i - 1]?.group
               return (
-                <label key={o.value} className={`ms-row${ticked ? '' : ' unticked'}`}>
-                  <input type="checkbox" checked={ticked} onChange={() => toggle(o.value)} />
+                <div key={o.value} className="ms-item">
+                {head && <div className="ms-grp">{o.group}</div>}
+                <label
+                  className={`ms-row${ticked ? '' : ' unticked'}${o.locked ? ' locked' : ''}`}
+                  title={o.locked ? 'Selalu ditampilkan' : undefined}
+                >
+                  <input
+                    type="checkbox" checked={ticked} disabled={o.locked}
+                    onChange={() => { if (!o.locked) toggle(o.value) }}
+                  />
                   <span className="ms-lab">
                     {o.tag && <span className={o.tag.cls}>{o.tag.text}</span>}
                     {/* The gloss stays outside the plate. In the table the badge
@@ -193,6 +215,7 @@ export default function MultiSelect({
                   </span>
                   {o.n != null && <span className="ms-num">{o.n}</span>}
                 </label>
+                </div>
               )
             })}
           </div>

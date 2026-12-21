@@ -23,6 +23,7 @@ import { useCallback, useEffect, useState } from 'react'
 import Dashboard from './Dashboard'
 import Login from './Login'
 import { DEV_IDENTITY, skipLogin } from './devConfig'
+import { takeEarly } from './lib/prefetch'
 import type { Identity } from './lib/session'
 import { applyTheme, storedTheme } from './lib/theme'
 import type { Theme } from './lib/theme'
@@ -35,7 +36,7 @@ export default function App() {
   const [who, setWho] = useState<Identity | null>(skipLogin ? DEV_IDENTITY : null)
   const [booting, setBooting] = useState(!skipLogin)
   /* Dark unless this browser has been told otherwise. The attribute is already
-     on <html> from the inline script in index.html; this keeps React's copy of
+     on <html> from public/boot.js; this keeps React's copy of
      the answer in step with it, and writes it back on every change. */
   const [theme, setTheme] = useState<Theme>(storedTheme)
   const toggleTheme = useCallback(
@@ -46,7 +47,7 @@ export default function App() {
     }),
     [],
   )
-  /* Not only on toggle: the inline script runs before this component exists,
+  /* Not only on toggle: public/boot.js runs before this component exists,
      and a browser that refused it (or a stored value written by another tab)
      would otherwise leave the two disagreeing. */
   useEffect(() => { applyTheme(theme) }, [theme])
@@ -57,7 +58,8 @@ export default function App() {
 
     let cancelled = false
 
-    fetch('/api/session', { credentials: 'same-origin' })
+    /* boot.js usually asked already — see src/lib/prefetch.ts */
+    ;(takeEarly('session') ?? fetch('/api/session', { credentials: 'same-origin' }))
       .then(async (r) => {
         if (!r.ok) return null
         return (await r.json()) as Identity

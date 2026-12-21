@@ -31,7 +31,7 @@
  * smaller tab exactly as it reads the full one.
  */
 import * as XLSX from 'xlsx'
-import { tabInPart } from './xlsxsplit.js'
+import { sheetNamesOf, splitWorkbook, tabInPart } from './xlsxsplit.js'
 import type { ReportPart } from './xlsxsplit.js'
 import { AGENTS, agentOf, isAgentName } from './agents.js'
 import type { AgentName } from './agents.js'
@@ -219,9 +219,13 @@ function learnCodes(wb: XLSX.WorkBook, names: string[]): CodeMap {
  * (an HQ `boot` part lists them too: its workbook.xml is the original's).
  */
 export function scopeWorkbook(bytes: Buffer, agent: AgentName, part: ReportPart): { body: Buffer; sheets: string[] } {
-  const all = XLSX.read(bytes, { type: 'buffer', bookSheets: true }).SheetNames ?? []
+  /* The names come from the zip directory, and the read below is of the part
+     alone: SheetJS unpacks every entry of whatever it is given, so reading the
+     whole workbook to keep one tab cost seconds per copy. */
+  const all = sheetNamesOf(bytes) ?? XLSX.read(bytes, { type: 'buffer', bookSheets: true }).SheetNames ?? []
   const names = all.filter((n) => tabInPart(n, part))
-  const wb = XLSX.read(bytes, {
+  const src = part === 'full' ? bytes : splitWorkbook(bytes, part).body
+  const wb = XLSX.read(src, {
     type: 'buffer', sheets: names, cellNF: true, cellStyles: true, cellDates: false,
   })
   const out = XLSX.utils.book_new()

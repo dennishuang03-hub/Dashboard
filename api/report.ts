@@ -15,7 +15,7 @@ import { readdir, readFile, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { json, requireSession } from './_lib/guard.js'
 import { adapt } from './_lib/adapt.js'
-import { partOf, sheetNamesOf, sheetsHeader, splitWorkbook } from './_lib/xlsxsplit.js'
+import { partHeader, partOf, sheetNamesOf, sheetsHeader, splitWorkbook } from './_lib/xlsxsplit.js'
 import type { ReportPart } from './_lib/xlsxsplit.js'
 import { scopeWorkbook } from './_lib/agentScope.js'
 import { isAgentName } from './_lib/agents.js'
@@ -91,7 +91,7 @@ async function newestWorkbook(): Promise<Found | null> {
  * lives through several workbook uploads does not keep them all.
  */
 const COPIES = new Map<string, { body: Buffer; sheets: string[] }>()
-const MAX_COPIES = 24
+const MAX_COPIES = 48
 
 function scopedCopy(found: Found, bytes: Buffer, agent: AgentName, part: ReportPart) {
   const key = `${found.path}|${found.mtime}|${agent}|${part}`
@@ -170,7 +170,7 @@ async function report(req: Request): Promise<Response> {
       'Content-Length': String(body.byteLength),
       /* Which half this is, so a reader of the Network tab is not left
          wondering why the file is smaller than the one on the server. */
-      'X-Report-Part': sent,
+      'X-Report-Part': partHeader(sent),
       /* `private` keeps Vercel's shared CDN from ever holding a copy: this body
          is the answer to "who is asking", and a cached one would be served to
          someone who never asked. */

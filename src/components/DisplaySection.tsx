@@ -35,7 +35,7 @@ import Zh from './Zh'
 const TOP_N = 5
 /** Reports that drop the best-five panel and show the worst ten instead, split
  *  five and five across the two panels. */
-const WORST_ONLY: ReadonlySet<DisplayId> = new Set<DisplayId>(['absensi', 'ritase', 'retur', 'tptw', 'otpu'])
+const WORST_ONLY: ReadonlySet<DisplayId> = new Set<DisplayId>(['absensi', 'ritase', 'retur', 'tptw', 'otpu', 'empu', 'emretur'])
 /** Reports with one worst card per headline figure instead of best / worst —
  *  0730 on the left, 1200 on the right. */
 const WORST_PER_KPI: ReadonlySet<DisplayId> = new Set<DisplayId>(['ttd730'])
@@ -47,7 +47,11 @@ const WORST_N = 10
  * from 50 to 200 parcels on 11 November 2026: below that a few misses still
  * swing the rate enough to put a barely-running site in the worst five.
  */
-const RANK_MIN_DUE: Record<DisplayId, number> = { absensi: 5, ttd730: 200, ritase: 200, retur: 200, tptw: 200, otpu: 200 }
+const RANK_MIN_DUE: Record<DisplayId, number> = {
+  absensi: 5, ttd730: 200, ritase: 200, retur: 200, tptw: 200, otpu: 200, empu: 200,
+  /* returns signed for: a median site has about a hundred, not thousands */
+  emretur: 50,
+}
 const PAGE = 40
 
 /**
@@ -956,7 +960,7 @@ export default function DisplaySection({
                   {visCols.map((c) => (
                     <th
                       key={c.id}
-                      className={`num cat${seamIds.has(c.id) ? ' seam' : ''}${c.group ? ' dxdate' : ''}${c.id === kpi.day ? ' dxkey' : ''}`}
+                      className={`num cat${seamIds.has(c.id) ? ' seam' : ''}${c.dated ? ' dxdate' : ''}${c.id === kpi.day ? ' dxkey' : ''}`}
                       onClick={() => sortOn(c.id)}
                       title={c.kind === 'delta' ? `${c.label} — poin persentase` : c.label}
                     >
