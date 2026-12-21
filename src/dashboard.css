@@ -643,6 +643,22 @@ tbody td .zh{opacity:.9}
  * left at a value that was measured for 15px text.
  */
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+
+/* ---------- Sections side by side (E-Manifest Pickup | E-Manifest Retur) ----------
+   Each keeps its own band and number. The row is a grid with a column per
+   card, each section spans as many as it has cards, and its own card grid
+   repeats them, so every card lines up with the cards of the sections above.
+   Too narrow for that (judged on the row's own width, so the sidebar counts),
+   the sections stack and wrap their cards as any other section does. */
+.secside{container-type:inline-size}
+.secsidegrid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));column-gap:10px}
+.secsidegrid > .kpisec{grid-column:span var(--n);min-width:0}
+.secsidegrid > .kpisec .cards{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+@container (max-width:980px){
+  .secsidegrid{grid-template-columns:1fr}
+  .secsidegrid > .kpisec{grid-column:auto}
+  .secsidegrid > .kpisec .cards{grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
+}
 .kcard{
   background:var(--card);border-radius:var(--radius);box-shadow:var(--shadow);
   padding:9px 11px 6px;position:relative;border-top:3px solid transparent;
@@ -1994,6 +2010,11 @@ body.shooting table.dpgrid tbody tr.picked td.sticky{
 
 /* fixed 4-up grid: auto-fit leaves a lone orphan card on the second row */
 body.shooting .cards{grid-template-columns:repeat(4,1fr)}
+/* …except sections side by side (E-Manifest), which keep their one row: the
+   4-up rule above would otherwise squeeze each into four columns */
+body.shooting .secsidegrid{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
+body.shooting .secsidegrid > .kpisec{grid-column:span var(--n)}
+body.shooting .secsidegrid > .kpisec .cards{grid-template-columns:repeat(var(--n),minmax(0,1fr))}
 
 /* no clipping, no lifted cards, no scroll containers — everything must be
    laid out at full height for html2canvas to see it */

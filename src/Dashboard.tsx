@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import {
   CATEGORY_ZH, DP_ONLY_LABELS, KPI_SECTIONS, PALETTE, STATUS_COLOR, agentFull, agentZh, averageRows,
   dayKey, dayName, explain, fmtDate, fmtDateFull, iconFor, exportPng, isDisplaySheet, isIgnoredSheet, isoDay, kpiSeries,
@@ -1004,22 +1004,42 @@ export default function Dashboard({
         const claimed = new Set(KPI_SECTIONS.flatMap((s) => s.labels))
         const extras = kpis.filter((k) => !claimed.has(k.label))
 
+        /* The sections the file has cards for, numbered as they are listed;
+           those sharing a `row` are gathered to sit side by side. */
+        const shown = KPI_SECTIONS
+          .map((sec, i) => ({ sec, num: i + 1, mine: kpis.filter((k) => sec.labels.includes(k.label)) }))
+          .filter((s) => s.mine.length)
+        const rows: (typeof shown)[] = []
+        for (const s of shown) {
+          const last = rows[rows.length - 1]
+          if (last && s.sec.row && last[0].sec.row === s.sec.row) last.push(s)
+          else rows.push([s])
+        }
+        const renderSection = ({ sec, num, mine }: (typeof shown)[number], side = false) => (
+          <section
+            className="kpisec" key={sec.id}
+            style={side ? ({ '--n': mine.length } as CSSProperties) : undefined}
+          >
+            <h2 className="sechead">
+              <span className="secnum">{num}</span>
+              <span className="sectext">{sec.label}<Zh>{sec.zh}</Zh></span>
+              <span className="seccount">{mine.length} Indikator</span>
+            </h2>
+            <div className="cards">{mine.map(card)}</div>
+          </section>
+        )
+
         return (
           <>
-            {KPI_SECTIONS.map((sec, i) => {
-              const mine = kpis.filter((k) => sec.labels.includes(k.label))
-              if (!mine.length) return null
-              return (
-                <section className="kpisec" key={sec.id}>
-                  <h2 className="sechead">
-                    <span className="secnum">{i + 1}</span>
-                    <span className="sectext">{sec.label}<Zh>{sec.zh}</Zh></span>
-                    <span className="seccount">{mine.length} Indikator</span>
-                  </h2>
-                  <div className="cards">{mine.map(card)}</div>
-                </section>
-              )
-            })}
+            {rows.map((row) => row.length === 1 ? renderSection(row[0]) : (
+              /* Side by side: a grid column per card, each section spanning its
+                 own count, so every card is as wide as in an undivided row. */
+              <div className="secside" key={row[0].sec.row}>
+                <div className="secsidegrid" style={{ '--n': row.reduce((n, s) => n + s.mine.length, 0) } as CSSProperties}>
+                  {row.map((s) => renderSection(s, true))}
+                </div>
+              </div>
+            ))}
             {extras.length > 0 && (
               <section className="kpisec">
                 <h2 className="sechead">

@@ -476,6 +476,9 @@ export interface KpiSection {
   labels: string[]
   /** labels shown in this section on the Data per DP/CP page only, ahead of `labels` */
   dpOnly?: string[]
+  /** sections with the same `row` sit side by side in one row on the Data
+   *  Agen page, each with its own band, instead of one under the other */
+  row?: string
 }
 
 /**
@@ -515,15 +518,29 @@ export const KPI_SECTIONS: KpiSection[] = [
       'RETUR COD NON-ECOMMERCE',
     ],
   },
+  /*
+   * From the two "Pencapaian E-Manifest" tabs, 20 December 2026: one section
+   * per tab, because their card names alone do not say which cards are about
+   * pickups and which about returns. Three cards and two fit one row, so the
+   * two sit side by side (`row`) rather than leaving most of a row empty twice.
+   */
   {
-    /* From the two "Pencapaian E-Manifest" tabs, 20 December 2026 */
-    id: 'emanifest',
-    label: 'E-Manifest',
-    zh: '电子交接单质量',
+    id: 'empu',
+    label: 'E-Manifest Pickup',
+    zh: '揽收电子交接单',
+    row: 'emanifest',
     labels: [
       'PENGGUNAAN E-MANIFEST PU',
       'FOTO SUCCESS PICKUP',
       'POFP GAGAL PICKUP',
+    ],
+  },
+  {
+    id: 'emretur',
+    label: 'E-Manifest Retur',
+    zh: '退件电子交接单',
+    row: 'emanifest',
+    labels: [
       'PENGGUNAAN APP RETUR',
       'SCAN E-MANIFEST RETUR',
     ],
