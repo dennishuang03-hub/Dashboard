@@ -149,7 +149,7 @@ export interface DisplayHeadline {
 
 export default function DisplaySection({
   report, part, agentKey, agentLabel, onPickAgent, onError, showSpv, onShowSpv, showAgent, onShowAgent,
-  full, onFull, headline,
+  full, onFull, headline, agentDay,
 }: {
   report: DisplayReport
   /** the badge on the band — "B1", "B2", "B3" */
@@ -171,6 +171,9 @@ export default function DisplaySection({
   onFull: (on: boolean) => void
   /** by KPI id: cards whose day, H-1 and month come from a summary tab */
   headline?: Record<string, DisplayHeadline>
+  /** by KPI id, then agent name in capitals: that tab's figure for the day,
+   *  which the per-agent chart shows in place of the sum of the agent's rows */
+  agentDay?: Record<string, Record<string, number>>
 }) {
   const allAgents = !agentKey || agentKey === 'TOTAL'
   /* The agent names in the table: only in the all-agents view — one agent's
@@ -591,8 +594,9 @@ export default function DisplaySection({
       else groups.set(r.agent, [r])
     }
     const out: AgentBar[] = []
+    const fixed = agentDay?.[kpi.id]
     for (const [a, rows] of groups) {
-      const value = ratioOf(rows, kpi.dayRatio)
+      const value = fixed?.[a.trim().toUpperCase()] ?? ratioOf(rows, kpi.dayRatio)
       if (value == null) continue
       out.push({
         agent: a, value, sites: rows.length,
@@ -601,7 +605,7 @@ export default function DisplaySection({
     }
     return out.sort((a, b) => (low ? a.value - b.value : b.value - a.value))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [report, kpi])
+  }, [report, kpi, agentDay])
 
   /* ------------------------------------------------------------- exports */
 

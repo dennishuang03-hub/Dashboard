@@ -118,6 +118,17 @@ function cachedTab(
   return p
 }
 
+/**
+ * Display pages whose headline cards follow an agent-level summary tab, by KPI
+ * id on the page then the Data Agen label — see `dxHeadline`.
+ */
+const HEADLINE_SRC: Partial<Record<DisplayId, Record<string, string>>> = {
+  otpu: { otpu: 'OTPU TIKTOK', otfpu: 'OTFPU TIKTOK' },
+  ttd730: { '0730': '07:30 KELUAR GUDANG', '1200': 'TTD PAKET JAM 12:00' },
+  empu: { penggunaan: 'PENGGUNAAN E-MANIFEST PU', foto: 'FOTO SUCCESS PICKUP', pofp: 'TINGKAT KELULUSAN POFP GAGAL PICKUP' },
+  emretur: { app: 'PENGGUNAAN APP RETUR', scan: 'SCAN E-MANIFEST RETUR' },
+}
+
 const afterPaint = <T,>(v: T): Promise<T> => new Promise((r) => setTimeout(() => r(v), 50))
 
 function reportName(res: Response): string {
@@ -611,12 +622,6 @@ export default function Dashboard({
    * Nothing is overridden when the tab is missing or has no figure for the day.
    */
   const dxHeadline = useMemo(() => {
-    const HEADLINE_SRC: Partial<Record<DisplayId, Record<string, string>>> = {
-      otpu: { otpu: 'OTPU TIKTOK', otfpu: 'OTFPU TIKTOK' },
-      ttd730: { '0730': '07:30 KELUAR GUDANG', '1200': 'TTD PAKET JAM 12:00' },
-      empu: { penggunaan: 'PENGGUNAAN E-MANIFEST PU', foto: 'FOTO SUCCESS PICKUP', pofp: 'TINGKAT KELULUSAN POFP GAGAL PICKUP' },
-      emretur: { app: 'PENGGUNAAN APP RETUR', scan: 'SCAN E-MANIFEST RETUR' },
-    }
     const src = dxReport ? HEADLINE_SRC[dxReport.id] : undefined
     if (!model || !current || !src || !dxReport?.date) return undefined
     /* all agents: only the tab's own Total row, never an average of agents */
@@ -642,6 +647,29 @@ export default function Dashboard({
     }
     return Object.keys(out).length ? out : undefined
   }, [model, current, dxReport, agentKey])
+
+  /* The same summary tabs' figure for every agent on the report's day, by KPI
+     id then agent name — for the page's per-agent chart, so a bar says what
+     the agent's card says (SURABAYA's POFP is 100% on Pencapaian E-Manifest
+     PU, 74.08% added up from its Display rows on 21 December). */
+  const dxAgentDay = useMemo(() => {
+    const src = dxReport ? HEADLINE_SRC[dxReport.id] : undefined
+    if (!model || !src || !dxReport?.date) return undefined
+    const key = dayKey(dxReport.date, 0)
+    const out: Record<string, Record<string, number>> = {}
+    for (const [id, label] of Object.entries(src)) {
+      const k = model.kpis.find((x) => x.label === label)
+      const c = k?.byDateKey[key]
+      if (!c) continue
+      const by: Record<string, number> = {}
+      for (const r of model.rows) {
+        const v = r.vals[c]
+        if (v != null) by[r.label.trim().toUpperCase()] = v
+      }
+      if (Object.keys(by).length) out[id] = by
+    }
+    return Object.keys(out).length ? out : undefined
+  }, [model, dxReport])
 
   /**
    * The toolbar's picture, of whichever report the rail is pointing at.
@@ -1119,6 +1147,7 @@ export default function Dashboard({
           showAgent={dxShowAgent} onShowAgent={setDxShowAgent}
           full={dxFull} onFull={setDxFull}
           headline={dxHeadline}
+          agentDay={dxAgentDay}
         />
       )}
 
