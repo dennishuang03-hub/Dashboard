@@ -461,7 +461,7 @@ const NON_PLATFORM_RE = /non[\s-]*(platform|e-?commerce)|非平台/i
  */
 const EMANIFEST_RE = /e-?manifest|交接单|电子清单/i
 const EMANIFEST_ALIASES: [RegExp, string][] = [
-  [/pofp/i, 'POFP GAGAL PICKUP'],
+  [/pofp/i, 'TINGKAT KELULUSAN POFP GAGAL PICKUP'],
   [/foto|照片/i, 'FOTO SUCCESS PICKUP'],
   [/scan|扫描|cakupan/i, 'SCAN E-MANIFEST RETUR'],
   [/\bapp\b/i, 'PENGGUNAAN APP RETUR'],
@@ -532,7 +532,7 @@ export const KPI_SECTIONS: KpiSection[] = [
     labels: [
       'PENGGUNAAN E-MANIFEST PU',
       'FOTO SUCCESS PICKUP',
-      'POFP GAGAL PICKUP',
+      'TINGKAT KELULUSAN POFP GAGAL PICKUP',
     ],
   },
   {
@@ -562,7 +562,7 @@ export const DP_ONLY_LABELS: readonly string[] = KPI_SECTIONS.flatMap((s) => s.d
 export const AGENT_ONLY_LABELS: readonly string[] = [
   'OTPU TIKTOK',
   /* E-Manifest: per site on its two Display pages, not in Display ALL DP */
-  'PENGGUNAAN E-MANIFEST PU', 'FOTO SUCCESS PICKUP', 'POFP GAGAL PICKUP',
+  'PENGGUNAAN E-MANIFEST PU', 'FOTO SUCCESS PICKUP', 'TINGKAT KELULUSAN POFP GAGAL PICKUP',
   'PENGGUNAAN APP RETUR', 'SCAN E-MANIFEST RETUR',
 ]
 
@@ -600,7 +600,7 @@ export const CATEGORY_ZH: Record<string, string> = {
   'RETUR COD NON-ECOMMERCE': '非平台COD退件率',
   'PENGGUNAAN E-MANIFEST PU': '揽收交接单使用率',
   'FOTO SUCCESS PICKUP': '揽收交接单照片合格率',
-  'POFP GAGAL PICKUP': '揽收失败交接单POFP合格率',
+  'TINGKAT KELULUSAN POFP GAGAL PICKUP': '揽收失败交接单POFP合格率',
   'PENGGUNAAN APP RETUR': '退件签收APP使用率',
   'SCAN E-MANIFEST RETUR': '退件电子清单范围内扫描率',
 }
@@ -808,7 +808,7 @@ export const HIGHER_IS_BETTER = new Set([
   'OTPU TIKTOK',
   'PENGGUNAAN E-MANIFEST PU',
   'FOTO SUCCESS PICKUP',
-  'POFP GAGAL PICKUP',
+  'TINGKAT KELULUSAN POFP GAGAL PICKUP',
   'PENGGUNAAN APP RETUR',
   'SCAN E-MANIFEST RETUR',
   'TTD',
