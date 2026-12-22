@@ -909,6 +909,9 @@ interface RawRow {
 }
 interface RawSheet { kpis: RawKpi[]; rows: RawRow[]; totalRow: RawRow | null }
 
+/** A header over working columns, not report columns — see `parseOneSheet`. */
+const HELPER_HEAD_RE = /^\s*helper\b/i
+
 const IDENTITY_RE = /^(kode|code|kd\.?|id|no\.?|nomor|nama|name|agen|agent|area|region|wilayah|provinsi|pulau|cabang|outlet|hub|dc|drop\s*point|branch)\b/i
 
 /** Errors thrown here are plain phrases — `parseWorkbook` prefixes the sheet name. */
@@ -1010,6 +1013,11 @@ function parseOneSheet(ws: XLSX.WorkSheet, sheetIdx: number): RawSheet {
       name = sub                                     // flat header
     }
     if (!name) continue
+    /* A working block beside the report ("Helper POFP – logika HQ: …" on
+       Pencapaian E-Manifest PU, 21 December): its columns are sums the sheet's
+       own figures are built from, not KPIs. Read as KPIs they became seven
+       empty PICKUP NON-ECOMMERCE cards. */
+    if (HELPER_HEAD_RE.test(group) || HELPER_HEAD_RE.test(name)) continue
     // when group === name there is really only one header level
     if (group === name) group = ''
 

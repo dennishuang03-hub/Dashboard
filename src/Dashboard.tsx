@@ -603,6 +603,9 @@ export default function Dashboard({
    *           Display OTPU (BEKASI 89.60% against 93.79% on 26 November)
    *   0730    "06.30, 07.30, & 12.00", a few hundredths off Display 730 & 1200
    *           for JAKARTA and TANGERANG
+   *   E-Manifest  the two "Pencapaian E-Manifest" tabs, worked out by the HQ
+   *           rules (POFP counts are capped against failed pickups the
+   *           Display tab does not carry, so its rows cannot give the figure)
    *
    * The table, rankings and RM figures below the cards stay on the DP/CP rows.
    * Nothing is overridden when the tab is missing or has no figure for the day.
@@ -611,6 +614,8 @@ export default function Dashboard({
     const HEADLINE_SRC: Partial<Record<DisplayId, Record<string, string>>> = {
       otpu: { otpu: 'OTPU TIKTOK', otfpu: 'OTFPU TIKTOK' },
       ttd730: { '0730': '07:30 KELUAR GUDANG', '1200': 'TTD PAKET JAM 12:00' },
+      empu: { penggunaan: 'PENGGUNAAN E-MANIFEST PU', foto: 'FOTO SUCCESS PICKUP', pofp: 'TINGKAT KELULUSAN POFP GAGAL PICKUP' },
+      emretur: { app: 'PENGGUNAAN APP RETUR', scan: 'SCAN E-MANIFEST RETUR' },
     }
     const src = dxReport ? HEADLINE_SRC[dxReport.id] : undefined
     if (!model || !current || !src || !dxReport?.date) return undefined

@@ -312,27 +312,39 @@ function otpuSection(k: number, p: string, band: string, ok: string): ColSpec[] 
  * "Foto Valid" — except on the Retur tab, where both sections count over
  * "Total TTD Retur"; `dn` is which copy of the total this section's is.
  */
-function emSection(k: number, p: string, band: string, due: string, ok: string, dn = 0): ColSpec[] {
+/**
+ * `due` and `ok` may each be a pair: the header as the sheet first named it,
+ * then a later name to look for when that one is gone (the POFP counts became
+ * "Total Manifest POFP" and "Manifest Valid" on 21 December).
+ */
+function emSection(
+  k: number, p: string, band: string, due: string | [string, string], ok: string | [string, string], dn = 0,
+): ColSpec[] {
+  const one = (name: string | [string, string], suffix: string, nth?: number): Find => {
+    const [a, b] = typeof name === 'string' ? [name, null] : name
+    const f = { one: `${a}${suffix}`, nth }
+    return b ? { ...f, alt: { one: `${b}${suffix}`, nth } } : f
+  }
   return [
-    { id: `${p}_due`, kind: 'int', find: { one: `${due} h-1`, nth: dn } },
+    { id: `${p}_due`, kind: 'int', find: one(due, ' h-1', dn) },
     { id: `${p}_tgt`, kind: 'pct', find: { one: 'target', nth: k } },
-    { id: `${p}_ok`, kind: 'int', find: { one: ok } },
+    { id: `${p}_ok`, kind: 'int', find: one(ok, '') },
     { id: `${p}_pct`, kind: 'pct', find: { grp: band, at: 0 } },
     { id: `${p}_delta`, kind: 'delta', find: { one: 'perbandingan h-1', nth: k } },
     { id: `${p}_t1`, kind: 'pct', find: { grp: band, at: 1 } },
     { id: `${p}_t2`, kind: 'pct', find: { grp: band, at: 2 } },
-    { id: `${p}_mdue`, kind: 'int', find: { one: `${due} bulanan`, nth: dn } },
-    { id: `${p}_mok`, kind: 'int', find: { one: `${ok} bulanan` } },
+    { id: `${p}_mdue`, kind: 'int', find: one(due, ' bulanan', dn) },
+    { id: `${p}_mok`, kind: 'int', find: one(ok, ' bulanan') },
     { id: `${p}_mpct`, kind: 'pct', find: { one: 'persentase bulanan', nth: k } },
     { id: `${p}_wpct`, kind: 'pct', find: { grp: 'persentase mingguan', nth: k, at: 0 } },
     { id: `${p}_wprev`, kind: 'pct', find: { grp: 'persentase mingguan', nth: k, at: 1 } },
     { id: `${p}_wdelta`, kind: 'delta', find: { one: 'perbandingan mingguan', nth: k } },
-    { id: `${p}_pdue`, kind: 'int', find: { one: due, nth: 2 * dn } },
-    { id: `${p}_pok`, kind: 'int', find: { one: ok, nth: 1 } },
-    { id: `${p}_wdue`, kind: 'int', find: { one: `${due} mingguan`, nth: 2 * dn } },
-    { id: `${p}_wok`, kind: 'int', find: { one: `${ok} mingguan`, nth: 0 } },
-    { id: `${p}_wpdue`, kind: 'int', find: { one: `${due} mingguan`, nth: 2 * dn + 1 } },
-    { id: `${p}_wpok`, kind: 'int', find: { one: `${ok} mingguan`, nth: 1 } },
+    { id: `${p}_pdue`, kind: 'int', find: one(due, '', 2 * dn) },
+    { id: `${p}_pok`, kind: 'int', find: one(ok, '', 1) },
+    { id: `${p}_wdue`, kind: 'int', find: one(due, ' mingguan', 2 * dn) },
+    { id: `${p}_wok`, kind: 'int', find: one(ok, ' mingguan', 0) },
+    { id: `${p}_wpdue`, kind: 'int', find: one(due, ' mingguan', 2 * dn + 1) },
+    { id: `${p}_wpok`, kind: 'int', find: one(ok, ' mingguan', 1) },
   ]
 }
 
@@ -594,11 +606,18 @@ const SPECS: Record<DisplayId, Spec> = {
     cols: [
       ...emSection(0, 'u', '% penggunaan', 'total success pickup', 'total penggunaan manifest'),
       ...emSection(1, 'p', '% kelulusan foto', 'total foto manifest', 'foto valid'),
-      ...emSection(2, 'g', '% kelulusan pofp', 'total foto pofp', 'pofp valid'),
+      ...emSection(2, 'g', '% kelulusan pofp', ['total foto pofp', 'total manifest pofp'], ['pofp valid', 'manifest valid']),
     ],
     kpis: [
       sectionKpi('u', 'penggunaan', 'Penggunaan E-Manifest PU', '揽收交接单使用率'),
-      sectionKpi('p', 'foto', 'Kelulusan Foto Success Pickup', '揽收交接单照片合格率'),
+      /* The day's photo pass rate is valid photos over successful pickups, not
+         over manifests (the HQ rule the sheet follows from 21 December — every
+         DP/CP's own percentage is worked out that way). The month and the
+         weeks stay valid photos over manifests, as the sheet keeps them. */
+      {
+        ...sectionKpi('p', 'foto', 'Kelulusan Foto Success Pickup', '揽收交接单照片合格率'),
+        dayRatio: ['p_ok', 'u_due'], prevRatio: ['p_pok', 'u_pdue'],
+      },
       /* failed pickups are few — a median site has tens, not hundreds */
       sectionKpi('g', 'pofp', 'Kelulusan POFP Gagal Pickup', '揽收失败交接单POFP合格率', 20),
     ],
@@ -1103,12 +1122,19 @@ export function attachDpInfo(reports: DisplayReport[], dps: DpRow[]): DisplayRep
  */
 export function ratioOf(rows: DisplayRow[], r: Ratio | undefined): number | null {
   if (!r) return null
-  let n = 0, d = 0
+  /* Capped agent by agent, then added up — the "logika HQ" the E-Manifest
+     sheets follow: a total of all agents counts JAKARTA's surplus manifests
+     only up to its pickups, so it is 81.17%, not the 81.18% of the raw sums. */
+  const by = new Map<string, [number, number]>()
   for (const row of rows) {
-    n += row.vals[r[0]] ?? 0
-    d += row.vals[r[1]] ?? 0
+    const s = by.get(row.agent) ?? [0, 0]
+    s[0] += row.vals[r[0]] ?? 0
+    s[1] += row.vals[r[1]] ?? 0
+    by.set(row.agent, s)
   }
-  return d > 0 ? Math.min(100, (n / d) * 100) : null
+  let n = 0, d = 0
+  for (const [a, b] of by.values()) { n += Math.min(a, b); d += b }
+  return d > 0 ? (n / d) * 100 : null
 }
 
 /** A row has nothing to judge when the denominator of the headline is zero. */
