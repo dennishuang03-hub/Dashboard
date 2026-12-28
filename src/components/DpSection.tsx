@@ -25,7 +25,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   AGENT_ONLY_LABELS, BIZ_MODEL_LABEL, BIZ_MODEL_TAG, CANONICAL_ORDER, CATEGORY_ZH, DP_KIND_LABEL, DP_KIND_ZH,
   DP_STATUS_HINT, DP_STATUS_LABEL, DP_STATUS_RANGE, DP_STATUS_ZH, SCORE_TOTAL, SPRINTER_LABELS,
-  UNSCORED_LABELS, agentFull, agentZh, dpKindClass, dpTargetFor, dpValue, exportPng, fmtDate,
+  UNSCORED_LABELS, agentFull, agentZh, dpKindClass, dpTargetFor, dpValue, exemptOnLabel, exportPng, fmtDate,
   fmtDateFull, isRankable, isScored, isoDay, scoreStatusOf, sectionOf,
 } from '../lib/jnt'
 import type { BizModel, DateSlot, DpKind, DpRow, DpStatus, Kpi, Model } from '../lib/jnt'
@@ -326,6 +326,8 @@ export default function DpSection({
         if (v == null) continue
         /* Off the scorecard by policy, not by data — see `UNSCORED_LABELS`. */
         if (!isScored(k.label)) continue
+        /* Off for this one site by decision — see `KPI_EXEMPT`. */
+        if (exemptOnLabel(dp, k.label)) continue
         /* A Delivery site is zero on the categories it structurally does not run,
            and counting those as misses would score it 4/7 for doing exactly what
            it is there to do. Pickup Delivery sites keep every reading. */
@@ -487,6 +489,7 @@ export default function DpSection({
   const ranked = (k: Kpi | null, worst: boolean): { s: Scored; v: number }[] => {
     if (!k) return []
     const rows = rankable
+      .filter((s) => !exemptOnLabel(s.dp, k.label))
       .map((s) => ({ s, v: s.vals[k.label] }))
       .filter((o): o is { s: Scored; v: number } => o.v != null && o.v !== 0)
     // "worst" means furthest from meeting the target, which flips for RETUR
@@ -520,7 +523,7 @@ export default function DpSection({
     const acc = new Map<string, { label: string; bad: number; tot: number }>()
     for (const s of rankable) {
       const v = s.vals[tableK.label]
-      if (v == null) continue
+      if (v == null || exemptOnLabel(s.dp, tableK.label)) continue
       const e = acc.get(s.dp.agentKey) ?? { label: s.dp.agentLabel, bad: 0, tot: 0 }
       e.tot++
       const t = dpTargetFor(s.dp, tableK)
@@ -859,7 +862,7 @@ export default function DpSection({
           if (v == null) { row.push(null); continue }
           const t = dpTargetFor(s.dp, k)
           const ok = k.lowerBetter ? v <= t : v >= t
-          const structural = s.kind === 'delivery' && v === 0
+          const structural = (s.kind === 'delivery' && v === 0) || !!exemptOnLabel(s.dp, k.label)
           const tone: ExportTone = isRankable(s.kind) && !structural ? (ok ? 'ok' : 'bad') : 'mute'
           row.push({ v, tone })
         }
@@ -932,12 +935,13 @@ export default function DpSection({
       const goal = `Target ${k.lowerBetter ? '≤' : '≥'} ${t.toFixed(2)}%`
       if (v == null) { g.items.push({ label: k.label, value: '—', tone: 'off', hint: goal }); continue }
       const structural = s.kind === 'delivery' && v === 0
+      const ex = exemptOnLabel(s.dp, k.label)
       const ok = k.lowerBetter ? v <= t : v >= t
       g.items.push({
-        label: `${k.label}${isScored(k.label) ? '' : ' *'}`,
+        label: `${k.label}${isScored(k.label) && !ex ? '' : ' *'}`,
         value: `${v.toFixed(2)}%`,
-        tone: !isRankable(s.kind) || structural ? 'off' : ok ? 'ok' : 'bad',
-        hint: structural ? 'Tidak dijalankan DP Delivery' : isScored(k.label) ? goal : `${goal} · tidak dinilai`,
+        tone: !isRankable(s.kind) || structural || ex ? 'off' : ok ? 'ok' : 'bad',
+        hint: structural ? 'Tidak dijalankan DP Delivery' : ex ? ex.why : isScored(k.label) ? goal : `${goal} · tidak dinilai`,
       })
     }
     return groups
@@ -1452,11 +1456,13 @@ export default function DpSection({
                          is* — the file already said — only how to shade a cell in
                          a site whose kind is known. */
                       const structural = s.kind === 'delivery' && v === 0
-                      const cls = isRankable(s.kind) && !structural
+                      /* one site taken off one category by decision — see `KPI_EXEMPT` */
+                      const ex = exemptOnLabel(s.dp, k.label)
+                      const cls = isRankable(s.kind) && !structural && !ex
                         ? (ok ? 'hm ok' : 'hm bad')
                         : 'hm off'
                       return (
-                        <td key={k.label} className={`num ${cls}${seam}`} title={`${k.label} · target ${k.lowerBetter ? '≤' : '≥'} ${t.toFixed(2)}%`}>
+                        <td key={k.label} className={`num ${cls}${seam}`} title={ex ? `${k.label} · ${ex.why}` : `${k.label} · target ${k.lowerBetter ? '≤' : '≥'} ${t.toFixed(2)}%`}>
                           {v.toFixed(2)}
                         </td>
                       )

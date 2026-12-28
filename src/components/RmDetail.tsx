@@ -15,7 +15,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { agentZh, exportPng } from '../lib/jnt'
-import { RM_PERIODS, dpColumnOf, dpScoreOf, rmDpLines, scoreOf, toneOf, verdictOf } from '../lib/rm'
+import { RM_PERIODS, dpColumnOf, dpScoreOf, lineToneOf, rmDpLines, scoreOf, toneOf, verdictOf } from '../lib/rm'
 import type { RmDpLine, RmIndicator, RmPeriod, RmReport, RmRow } from '../lib/rm'
 import type { DisplayId, DisplayReport } from '../lib/display'
 import BtnIcon from './BtnIcon'
@@ -154,7 +154,7 @@ export default function RmDetail({
     .map((i) => ({
       ind: i,
       picks: lines
-        .filter((l) => toneOf(i, l.vals[i.id] ?? null) === 'bad')
+        .filter((l) => lineToneOf(i, l) === 'bad')
         .sort((a, b) => worseFirst(i)(a.vals[i.id]!, b.vals[i.id]!))
         .slice(0, WORST_N),
     })), [inds, lines, row])
@@ -435,7 +435,8 @@ export default function RmDetail({
                           <th className="l" scope="row">{line.dp}</th>
                           {inds.map((i) => {
                             const v = line.vals[i.id] ?? null
-                            return <td key={i.id} className={toneOf(i, v)}>{fmt(v)}</td>
+                            const why = line.exempt[i.id]
+                            return <td key={i.id} className={lineToneOf(i, line)} title={why}>{fmt(v)}</td>
                           })}
                           <td>
                             {of

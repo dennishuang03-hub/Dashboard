@@ -18,7 +18,7 @@
  * tab, which carries an RM column on every drop point — see `attachRetur`.
  */
 import * as XLSX from 'xlsx'
-import { cellText, latin } from './jnt'
+import { cellText, exemptOnDisplay, latin } from './jnt'
 import { ratioOf } from './display'
 import type { DisplayId, DisplayKpi, DisplayReport, DisplayRow, Ratio } from './display'
 
@@ -404,6 +404,16 @@ export interface RmDpLine {
   dp: string
   /** percent; null when the tab has no figure for that period, or nothing was due */
   vals: Record<string, number | null>
+  /**
+   * Indicators this site is taken off by decision (see `KPI_EXEMPT`), with the
+   * reason. The figure stays in `vals`; it is shown but not judged.
+   */
+  exempt: Record<string, string>
+}
+
+/** A DP line's tone on one indicator: exempt figures are never judged. */
+export function lineToneOf(ind: RmIndicator, line: RmDpLine): RmTone {
+  return line.exempt[ind.id] ? 'na' : toneOf(ind, line.vals[ind.id] ?? null)
 }
 
 /**
@@ -434,12 +444,14 @@ export function rmDpLines(
       const dk = key(r.dp)
       let line = lines.get(dk)
       if (!line) {
-        line = { key: `${region}|${dk}`, dp: r.dp, vals: {} }
+        line = { key: `${region}|${dk}`, dp: r.dp, vals: {}, exempt: {} }
         lines.set(dk, line)
       }
       const due = ratio ? r.vals[ratio[1]] : null
       const v = col ? r.vals[col] ?? null : null
       line.vals[indId] = v == null || (ratio && !(due != null && due > 0)) ? null : v
+      const ex = exemptOnDisplay(r, src.tab, src.kpi)
+      if (ex) line.exempt[indId] = ex.why
     }
   }
   return [...lines.values()]
@@ -480,7 +492,7 @@ export function verdictOf(met: number, of: number): RmVerdict {
 export function dpScoreOf(line: RmDpLine, inds: RmIndicator[]): { met: number; of: number } {
   let met = 0, of = 0
   for (const i of inds) {
-    const t = toneOf(i, line.vals[i.id] ?? null)
+    const t = lineToneOf(i, line)
     if (t === 'na') continue
     of++
     if (t === 'ok') met++

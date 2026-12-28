@@ -13,7 +13,7 @@
  * alone), so it disagrees with its own table.
  */
 import { useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { agentZh, exportPng, isoDay, isRankable } from '../lib/jnt'
+import { agentZh, exemptOnDisplay, exportPng, isoDay, isRankable } from '../lib/jnt'
 import { fmtDayLong, isActive, ratioOf } from '../lib/display'
 import type { DisplayCol, DisplayId, DisplayKpi, DisplayReport, DisplayRow } from '../lib/display'
 import { searchNote } from '../lib/tableExport'
@@ -57,23 +57,24 @@ const PAGE = 40
 /**
  * How a row stands on the headline figure. `idle` — nothing was due that day,
  * so every figure on the row is 0. Those rows are folded away by default; see
- * `showZero`.
+ * `showZero`. `exempt` — the site is taken off this figure by decision (see
+ * `KPI_EXEMPT`): its number is shown but not judged, counted or ranked.
  */
-type RowStatus = 'ok' | 'bad' | 'idle'
+type RowStatus = 'ok' | 'bad' | 'idle' | 'exempt'
 
 const STATUS_LABEL: Record<RowStatus, string> = {
-  ok: 'Sesuai target', bad: 'Di bawah target', idle: 'Bernilai 0',
+  ok: 'Sesuai target', bad: 'Di bawah target', idle: 'Bernilai 0', exempt: 'Tidak dinilai',
 }
-const STATUS_ZH: Record<RowStatus, string> = { ok: '达标', bad: '未达标', idle: '无数据' }
+const STATUS_ZH: Record<RowStatus, string> = { ok: '达标', bad: '未达标', idle: '无数据', exempt: '不考核' }
 const STATUS_BADGE: Record<RowStatus, string> = {
-  ok: 'stbadge stable', bad: 'stbadge urgent', idle: 'stbadge none',
+  ok: 'stbadge stable', bad: 'stbadge urgent', idle: 'stbadge none', exempt: 'stbadge none',
 }
 /** what the search reaches */
 const findRow = (r: DisplayRow): Findable => ({
   name: r.dp, code: r.code, other: `${r.rm} ${r.spv} ${r.agent}`,
 })
 /** worst first, so a status sort puts the work on top */
-const STATUS_RANK: Record<RowStatus, number> = { bad: 0, ok: 1, idle: 2 }
+const STATUS_RANK: Record<RowStatus, number> = { bad: 0, ok: 1, exempt: 2, idle: 3 }
 
 const COL_DP = '__dp__'
 const COL_AGENT = '__agent__'
@@ -219,10 +220,28 @@ export default function DisplaySection({
     if (group && k.target != null) sectionKpis.set(group, k)
   }
   const colTarget = (r: DisplayRow, c: DisplayCol) => targetOf(r, sectionKpis.get(c.group) ?? kpi)
+  /** Taken off this figure by decision — see `KPI_EXEMPT`. */
+  const exemptOf = (r: DisplayRow, k: DisplayKpi = kpi) => exemptOnDisplay(r, report.id, k.id)
+  /* A column belonging to an exempt figure is shown but not coloured. The owner
+     is the KPI that names the column (day, H-1, H-2, week, month), else the
+     KPI of its section; a column neither claims is never exempt. Not the picked
+     KPI: 07:30's cells stay judged whichever figure the switcher is on. */
+  const colOwner = useMemo(() => {
+    const m = new Map<string, DisplayKpi>()
+    for (const k of report.kpis) {
+      for (const id of [k.day, k.prev, k.prev2, k.month, k.week, k.weekPrev]) if (id) m.set(id, k)
+    }
+    return m
+  }, [report])
+  const colExempt = (r: DisplayRow, c: DisplayCol) => {
+    const k = colOwner.get(c.id) ?? sectionKpis.get(c.group)
+    return k ? exemptOf(r, k) : undefined
+  }
   const statusOf = (r: DisplayRow): RowStatus => {
     if (!isActive(r, kpi)) return 'idle'
     const v = r.vals[kpi.day]
     if (v == null) return 'idle'
+    if (exemptOf(r)) return 'exempt'
     return meets(v, targetOf(r)) ? 'ok' : 'bad'
   }
 
@@ -518,8 +537,8 @@ export default function DisplaySection({
    *
    * The table still shows and scores them; only the rankings skip them.
    */
-  const canRank = (r: DisplayRow) =>
-    report.pickup ? r.service !== 'delivery' && r.service !== 'closed' : isRankable(r.service)
+  const canRank = (r: DisplayRow, k: DisplayKpi = kpi) => !exemptOf(r, k)
+    && (report.pickup ? r.service !== 'delivery' && r.service !== 'closed' : isRankable(r.service))
   const notRankedKinds = report.pickup ? 'Tutup, Delivery' : 'Tutup, Pickup'
   const minDueOf = (k: DisplayKpi) => k.minDue ?? RANK_MIN_DUE[report.id]
   const minDue = minDueOf(kpi)
@@ -528,7 +547,9 @@ export default function DisplaySection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [active, kpi, minDue],
   )
-  const unranked = active.length - rankable.length
+  /* the exempt sites are said apart in the note, not lumped in with Tutup/Pickup */
+  const exemptN = active.filter((r) => exemptOf(r)).length
+  const unranked = active.length - rankable.length - exemptN
 
   const bar = (r: DisplayRow): HBar => ({
     name: r.dp,
@@ -567,18 +588,20 @@ export default function DisplaySection({
       const score = (r: DisplayRow) => r.vals[k.day] ?? 0
       const kMin = minDueOf(k)
       const act = scoped.filter((r) => isActive(r, k) && r.vals[k.day] != null)
-      const rk = act.filter((r) => canRank(r) && due(r) >= kMin)
+      const rk = act.filter((r) => canRank(r, k) && due(r) >= kMin)
       const bars = [...rk]
         .sort((a, b) => (low ? -1 : 1) * (score(a) - score(b)) || due(b) - due(a))
         .slice(0, WORST_N)
         .map((r, i): HBar => ({ ...bar(r), value: score(r), rank: i + 1 }))
       const idle = scoped.length - act.length
-      const unranked = act.length - rk.length
-      const note = idle || unranked
+      const exempt = act.filter((r) => exemptOf(r, k)).length
+      const unranked = act.length - rk.length - exempt
+      const note = idle || unranked || exempt
         ? `${[
           idle ? `${idle} DP/CP bernilai 0` : '',
           unranked ? `${unranked} DP/CP ${notRankedKinds}, atau kurang dari ${kMin} paket` : '',
-        ].filter(Boolean).join(' dan ')} tidak ikut diperingkat.`
+          exempt ? `${exempt} DP/CP tidak dinilai` : '',
+        ].filter(Boolean).join(', ')} tidak ikut diperingkat.`
         : ''
       return { k, bars, note }
     })
@@ -635,7 +658,7 @@ export default function DisplaySection({
     if (c.plain) return ''
     if (c.kind === 'delta') return v > 0.005 ? 'ok' : v < -0.005 ? 'bad' : ''
     if (!c.scored) return ''
-    if (!isActive(r, kpi)) return 'mute'
+    if (!isActive(r, kpi) || colExempt(r, c)) return 'mute'
     return meets(v, colTarget(r, c)) ? 'ok' : 'bad'
   }
 
@@ -652,7 +675,7 @@ export default function DisplaySection({
       cols.push({ head: c.label, group: g?.label, kind: c.kind, width: c.kind === 'int' ? 13 : 14 })
     }
     cols.push({ head: 'Status', width: 16 })
-    const tone: Record<RowStatus, ExportTone> = { ok: 'ok', bad: 'bad', idle: 'mute' }
+    const tone: Record<RowStatus, ExportTone> = { ok: 'ok', bad: 'bad', idle: 'mute', exempt: 'mute' }
     const rows = filtered.map((r): ExportValue[] => {
       const row: ExportValue[] = [r.dp]
       if (hasCode) row.push(r.code || null)
@@ -676,7 +699,7 @@ export default function DisplaySection({
       stem: fileStem(),
       cols,
       rows,
-      note: 'Hijau = sesuai target, merah = di bawah target, abu-abu = bernilai 0 (tidak ada yang seharusnya dihitung hari itu). '
+      note: 'Hijau = sesuai target, merah = di bawah target, abu-abu = bernilai 0 (tidak ada yang seharusnya dihitung hari itu) atau tidak dinilai. '
         + 'Kolom perbandingan dalam poin persentase.',
     }
   }
@@ -686,12 +709,13 @@ export default function DisplaySection({
   const colCount = 2 + (agentCol ? 1 : 0) + (showSpv ? 1 : 0) + 1 + visCols.length
   const multi = pickable.length > 1
   const counts = filterOpts.counts
-  const rankNote = counts.get('idle') || unranked ? (
+  const rankNote = counts.get('idle') || unranked || exemptN ? (
     <div className="chartnote">
       {[
         counts.get('idle') ? `${counts.get('idle')} DP/CP bernilai 0` : '',
         unranked ? `${unranked} DP/CP ${notRankedKinds}, atau kurang dari ${minDue} ${report.id === 'absensi' ? 'orang' : 'paket'}` : '',
-      ].filter(Boolean).join(' dan ')} tidak ikut diperingkat.
+        exemptN ? `${exemptN} DP/CP tidak dinilai` : '',
+      ].filter(Boolean).join(', ')} tidak ikut diperingkat.
     </div>
   ) : null
   const rowCount = items.filter((it) => it.kind === 'row').length
@@ -717,10 +741,11 @@ export default function DisplaySection({
         continue
       }
       const t = colTarget(r, c)
+      const ex = c.scored ? colExempt(r, c) : undefined
       g.items.push({
         label, value: `${fmtPct(v)}%`,
-        tone: !c.scored ? '' : !live ? 'off' : meets(v, t) ? 'ok' : 'bad',
-        hint: c.scored ? `Target ${GE} ${fmtPct(t)}%` : undefined,
+        tone: !c.scored ? '' : !live || ex ? 'off' : meets(v, t) ? 'ok' : 'bad',
+        hint: ex ? ex.why : c.scored ? `Target ${GE} ${fmtPct(t)}%` : undefined,
       })
     }
     return groups
@@ -1043,15 +1068,16 @@ export default function DisplaySection({
                             )
                           }
                           const t = colTarget(r, c)
-                          const cls = !c.scored ? '' : !live ? ' hm off' : meets(v, t) ? ' hm ok' : ' hm bad'
+                          const ex = c.scored ? colExempt(r, c) : undefined
+                          const cls = !c.scored ? '' : !live || ex ? ' hm off' : meets(v, t) ? ' hm ok' : ' hm bad'
                           return (
-                            <td key={c.id} className={`num${cls}${seam}`} title={`${c.label} · target ${GE} ${fmtPct(t)}%`}>
+                            <td key={c.id} className={`num${cls}${seam}`} title={ex ? `${c.label} · ${ex.why}` : `${c.label} · target ${GE} ${fmtPct(t)}%`}>
                               {fmtPct(v)}
                             </td>
                           )
                         })}
                         <td className="seam">
-                          <span className={STATUS_BADGE[st]} title={`${kpi.label}: ${fmtPct(r.vals[kpi.day] ?? null)}% · target ${GE} ${fmtPct(targetOf(r))}%`}>
+                          <span className={STATUS_BADGE[st]} title={st === 'exempt' ? `${kpi.label}: ${fmtPct(r.vals[kpi.day] ?? null)}% · ${exemptOf(r)?.why}` : `${kpi.label}: ${fmtPct(r.vals[kpi.day] ?? null)}% · target ${GE} ${fmtPct(targetOf(r))}%`}>
                             {STATUS_LABEL[st]}
                           </span>
                         </td>

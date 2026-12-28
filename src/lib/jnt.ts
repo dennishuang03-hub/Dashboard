@@ -666,6 +666,61 @@ export const UNSCORED_LABELS: readonly string[] = ['TTD RITASE 2']
 /** Does this category count towards `Sesuai target` and the Status column? */
 export const isScored = (label: string): boolean => !UNSCORED_LABELS.includes(label)
 
+/**
+ * One drop point taken off the scorecard for one category, by decision rather
+ * than by data.
+ *
+ * The figure stays exactly as the workbook states it — in the site's own cell,
+ * and inside its agent's, region's and RM's percentages, which are the
+ * workbook's to compute. What changes is that the dashboard stops judging the
+ * site on it: no red cell, no place in a ranking or a worst list, no miss in
+ * `Sesuai target`, no say in the Status column.
+ */
+export interface KpiExempt {
+  /** the site's Kode DP; matched first, so a renamed site stays exempt */
+  code: string
+  /** the site's name, used only where a row carries no code */
+  dp: string
+  /** the category on Data DP / Status DP (a `CANONICAL_ORDER` label) */
+  label: string
+  /** the same category on the Display tabs: tab id and KPI id */
+  display: { tab: string; kpi: string }
+  /** shown as the cell's tooltip, so whoever sees the grey cell knows why */
+  why: string
+}
+
+/**
+ * ARJASA (SNX02, Surabaya) sits on an island: parcels cross by boat and land
+ * after noon, so TTD before 12:00 cannot be met whatever the site does
+ * (0.06% on 27 December 2026). Only that one category and only that one site —
+ * JBR_ARJASA_1 and ARJASA_SBD are different sites and keep being judged.
+ */
+export const KPI_EXEMPT: readonly KpiExempt[] = [
+  {
+    code: 'SNX02', dp: 'ARJASA', label: 'TTD PAKET JAM 12:00',
+    display: { tab: 'ttd730', kpi: '1200' },
+    why: 'Tidak dinilai: lokasi di pulau, paket tiba setelah 12:00',
+  },
+]
+
+const exemptKey = (s: string) => s.toUpperCase().replace(/\s+/g, ' ').trim()
+/** Same site? By code when both sides have one, by exact name otherwise. */
+const isExemptSite = (e: KpiExempt, code: string, dp: string) =>
+  code && e.code ? exemptKey(code) === exemptKey(e.code) : exemptKey(dp) === exemptKey(e.dp)
+
+/** The exemption for a site on a Display tab's KPI, if there is one. */
+export function exemptOnDisplay(
+  site: { code: string; dp: string }, tab: string, kpi: string,
+): KpiExempt | undefined {
+  return KPI_EXEMPT.find((e) =>
+    e.display.tab === tab && e.display.kpi === kpi && isExemptSite(e, site.code, site.dp))
+}
+
+/** The exemption for a drop point on a Data DP category, if there is one. */
+export function exemptOnLabel(dp: { dpCode: string; name: string }, label: string): KpiExempt | undefined {
+  return KPI_EXEMPT.find((e) => e.label === label && isExemptSite(e, dp.dpCode, dp.name))
+}
+
 /** The categories the scorecard is built from, in display order — those a
  *  drop point can have a reading for (not the agent-only ones). */
 export const SCORE_LABELS: readonly string[] = CANONICAL_ORDER.filter(
