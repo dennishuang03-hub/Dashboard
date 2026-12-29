@@ -33,6 +33,7 @@
  */
 import * as XLSX from 'xlsx'
 import { setCapturing } from './capture'
+import { HIDDEN_DPS, NOT_JUDGED, TARGETS } from '../dashboardSettings'
 
 /* ------------------------------------------------------------------ types */
 
@@ -667,8 +668,60 @@ export const UNSCORED_LABELS: readonly string[] = ['TTD RITASE 2']
 export const isScored = (label: string): boolean => !UNSCORED_LABELS.includes(label)
 
 /**
+ * Where each category lives outside Data Agen / Data per DP/CP: its figure on
+ * a Display tab (tab id, KPI id) and its indicator on the RM tabs. Lets the
+ * hand-edited lists in `dashboardSettings.ts` name a category once and have
+ * it apply on every page.
+ */
+export const KPI_LINKS: Record<string, { display: { tab: string; kpi: string }; rm: string }> = {
+  '06:30 ABSENSI': { display: { tab: 'absensi', kpi: 'ontime' }, rm: 'absensi' },
+  '07:30 KELUAR GUDANG': { display: { tab: 'ttd730', kpi: '0730' }, rm: 'k0730' },
+  'TTD PAKET JAM 12:00': { display: { tab: 'ttd730', kpi: '1200' }, rm: 'ttd1200' },
+  'PERSENTASE TTD': { display: { tab: 'ritase', kpi: 'ttd' }, rm: 'ritase' },
+  'TPTW KESELURUHAN': { display: { tab: 'tptw', kpi: 'all' }, rm: 'tptw' },
+  'OTPU TIKTOK': { display: { tab: 'otpu', kpi: 'otpu' }, rm: 'otpu' },
+}
+
+/* A category name in the settings file that matches nothing is a typo the
+   dashboard would otherwise ignore without a word. Said once, in the console. */
+for (const label of [...Object.keys(TARGETS), ...NOT_JUDGED.map((n) => n.kpi)]) {
+  if (!KPI_LINKS[label] && !CANONICAL_ORDER.includes(label)) {
+    console.warn(`dashboardSettings.ts: unknown category "${label}"`)
+  }
+}
+
+const siteKey = (s: string) => s.toUpperCase().replace(/\s+/g, ' ').trim()
+/** Is `entry` (a Kode DP or an exact site name) this site? */
+const siteIs = (entry: string, code: string, name: string) => {
+  const e = siteKey(entry)
+  return !!e && ((!!code && e === siteKey(code)) || e === siteKey(name))
+}
+
+/** Removed from the dashboard altogether — `HIDDEN_DPS` in `dashboardSettings.ts`. */
+export const isHiddenDp = (code: string, name: string): boolean =>
+  HIDDEN_DPS.some((e) => siteIs(e, code, name))
+
+/** The hand-set target for a Data Agen / DP category, if there is one. */
+export const targetOverrideOf = (label: string): number | null => TARGETS[label] ?? null
+
+/** The hand-set target for a Display tab's KPI, if there is one. */
+export function displayTargetOverride(tab: string, kpi: string): number | null {
+  for (const [label, t] of Object.entries(TARGETS)) {
+    const l = KPI_LINKS[label]
+    if (l && l.display.tab === tab && l.display.kpi === kpi) return t
+  }
+  return null
+}
+
+/** The hand-set target for an RM indicator, if there is one. */
+export function rmTargetOverride(indId: string): number | null {
+  for (const [label, t] of Object.entries(TARGETS)) if (KPI_LINKS[label]?.rm === indId) return t
+  return null
+}
+
+/**
  * One drop point taken off the scorecard for one category, by decision rather
- * than by data.
+ * than by data — `NOT_JUDGED` in `dashboardSettings.ts`.
  *
  * The figure stays exactly as the workbook states it — in the site's own cell,
  * and inside its agent's, region's and RM's percentages, which are the
@@ -677,48 +730,31 @@ export const isScored = (label: string): boolean => !UNSCORED_LABELS.includes(la
  * `Sesuai target`, no say in the Status column.
  */
 export interface KpiExempt {
-  /** the site's Kode DP; matched first, so a renamed site stays exempt */
-  code: string
-  /** the site's name, used only where a row carries no code */
+  /** Kode DP or exact site name */
   dp: string
   /** the category on Data DP / Status DP (a `CANONICAL_ORDER` label) */
   label: string
-  /** the same category on the Display tabs: tab id and KPI id */
-  display: { tab: string; kpi: string }
+  /** the same category on the Display tabs, when it has one */
+  display?: { tab: string; kpi: string }
   /** shown as the cell's tooltip, so whoever sees the grey cell knows why */
   why: string
 }
 
-/**
- * ARJASA (SNX02, Surabaya) sits on an island: parcels cross by boat and land
- * after noon, so TTD before 12:00 cannot be met whatever the site does
- * (0.06% on 27 December 2026). Only that one category and only that one site —
- * JBR_ARJASA_1 and ARJASA_SBD are different sites and keep being judged.
- */
-export const KPI_EXEMPT: readonly KpiExempt[] = [
-  {
-    code: 'SNX02', dp: 'ARJASA', label: 'TTD PAKET JAM 12:00',
-    display: { tab: 'ttd730', kpi: '1200' },
-    why: 'Tidak dinilai: lokasi di pulau, paket tiba setelah 12:00',
-  },
-]
-
-const exemptKey = (s: string) => s.toUpperCase().replace(/\s+/g, ' ').trim()
-/** Same site? By code when both sides have one, by exact name otherwise. */
-const isExemptSite = (e: KpiExempt, code: string, dp: string) =>
-  code && e.code ? exemptKey(code) === exemptKey(e.code) : exemptKey(dp) === exemptKey(e.dp)
+export const KPI_EXEMPT: readonly KpiExempt[] = NOT_JUDGED.map((n) => ({
+  dp: n.dp, label: n.kpi, display: KPI_LINKS[n.kpi]?.display, why: n.why,
+}))
 
 /** The exemption for a site on a Display tab's KPI, if there is one. */
 export function exemptOnDisplay(
   site: { code: string; dp: string }, tab: string, kpi: string,
 ): KpiExempt | undefined {
   return KPI_EXEMPT.find((e) =>
-    e.display.tab === tab && e.display.kpi === kpi && isExemptSite(e, site.code, site.dp))
+    e.display?.tab === tab && e.display.kpi === kpi && siteIs(e.dp, site.code, site.dp))
 }
 
 /** The exemption for a drop point on a Data DP category, if there is one. */
 export function exemptOnLabel(dp: { dpCode: string; name: string }, label: string): KpiExempt | undefined {
-  return KPI_EXEMPT.find((e) => e.label === label && isExemptSite(e, dp.dpCode, dp.name))
+  return KPI_EXEMPT.find((e) => e.label === label && siteIs(e.dp, dp.dpCode, dp.name))
 }
 
 /** The categories the scorecard is built from, in display order — those a
@@ -1982,6 +2018,7 @@ export function dpValue(dp: DpRow, label: string, dateKey: string): number | nul
 
 /** Target for this category *at this drop point* — its own column wins. */
 export function dpTargetFor(dp: DpRow, kpi: Kpi): number {
+  if (kpi.targetOverride != null) return kpi.targetOverride
   const own = dp.vals[kpi.label]?.target
   if (own != null) return own
   return targetFor(kpi, null)
@@ -2160,6 +2197,9 @@ export function parseWorkbook(wb: XLSX.WorkBook): Model {
       for (const r of rowOrder) { if (r.vals[k.targetCol] != null) { t = r.vals[k.targetCol]; break } }
     }
     k.target = t ?? (k.lowerBetter ? 2 : 95)
+    /* a target set by hand in dashboardSettings.ts wins over the workbook's */
+    k.targetOverride = targetOverrideOf(k.label)
+    if (k.targetOverride != null) k.target = k.targetOverride
   }
 
   /* keep only the real categories, in the agreed display order */
@@ -2250,9 +2290,11 @@ export function parseWorkbook(wb: XLSX.WorkBook): Model {
    * tab), and silently discarding every drop point would take the whole section
    * off the page with no explanation. In that case keep them as they came.
    */
-  const keptDps = matched > 0
+  const joined = matched > 0
     ? dps.filter((d) => byCode.has(d.agentKey) || rows.some((r) => r.key === d.agentKey))
     : dps
+  /* the sites listed in HIDDEN_DPS (dashboardSettings.ts) are not shown at all */
+  const keptDps = joined.filter((d) => !isHiddenDp(d.dpCode, d.name))
 
   const dpDates: DateSlot[] = [...dpDateMap.entries()]
     .map(([key, date], i) => ({ key, date, seq: i }))

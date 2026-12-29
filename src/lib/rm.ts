@@ -18,7 +18,7 @@
  * tab, which carries an RM column on every drop point — see `attachRetur`.
  */
 import * as XLSX from 'xlsx'
-import { cellText, exemptOnDisplay, latin } from './jnt'
+import { cellText, exemptOnDisplay, latin, rmTargetOverride } from './jnt'
 import { ratioOf } from './display'
 import type { DisplayId, DisplayKpi, DisplayReport, DisplayRow, Ratio } from './display'
 
@@ -279,6 +279,8 @@ export function parseRmSheet(period: RmPeriod, sheet: string, ws: XLSX.WorkSheet
     rows.push({ key: n ? `${base}#${n}` : base, region, rm: rmRaw, sites, vals: readRow(r) })
   }
   if (!rows.length) return null
+  /* a target set by hand in dashboardSettings.ts wins over the sheet's */
+  for (const b of bands) b.ind.target = rmTargetOverride(b.ind.id) ?? b.ind.target
 
   return {
     period, sheet, periodLabel, prevLabel, seriesLabels,

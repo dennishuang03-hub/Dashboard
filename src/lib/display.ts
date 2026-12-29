@@ -25,7 +25,7 @@
  * found is not offered at all, rather than drawn with holes.
  */
 import * as XLSX from 'xlsx'
-import { cellDate, cellText, latin } from './jnt'
+import { cellDate, cellText, displayTargetOverride, isHiddenDp, latin } from './jnt'
 import type { DpKind, DpRow } from './jnt'
 
 export type DisplayId = 'absensi' | 'ttd730' | 'ritase' | 'retur' | 'tptw' | 'otpu' | 'empu' | 'emretur'
@@ -980,6 +980,8 @@ export function parseDisplaySheet(id: DisplayId, sheet: string, ws: XLSX.WorkShe
       vals: readVals(r),
     })
   }
+  /* the sites listed in HIDDEN_DPS (dashboardSettings.ts) are not shown at all */
+  for (let i = rows.length - 1; i >= 0; i--) if (isHiddenDp(rows[i].code, rows[i].dp)) rows.splice(i, 1)
   if (!rows.length) return null
   canonRms(rows)
   /* each figure's own target: its TOTAL row cell, else the first site that states one */
@@ -990,6 +992,16 @@ export function parseDisplaySheet(id: DisplayId, sheet: string, ws: XLSX.WorkShe
     k.target = (totalRow >= 0 ? num(at(totalRow, c), 'pct') : null)
       ?? rows.find((r) => r.vals[tc] != null)?.vals[tc] ?? null
   }
+  /* A target set by hand in dashboardSettings.ts wins over the sheet's. The
+     Target column is let go so no site's own cell can win it back. */
+  let leadOverride: number | null = null
+  for (const [i, k] of kpis.entries()) {
+    const t = displayTargetOverride(id, k.id)
+    if (t == null) continue
+    k.target = t
+    k.targetCol = undefined
+    if (i === 0) leadOverride = t
+  }
 
   return {
     id, sheet,
@@ -997,7 +1009,7 @@ export function parseDisplaySheet(id: DisplayId, sheet: string, ws: XLSX.WorkShe
     zh: spec.zh,
     title: latinTitle.replace(/^NM-/, '').replace(/\s+\d{1,2}\s+[A-Za-z]{3,}\.?\s+\d{4}\s*$/, '').trim() || spec.label,
     date,
-    target: target ?? rows.find((r) => r.target != null)?.target ?? null,
+    target: leadOverride ?? target ?? rows.find((r) => r.target != null)?.target ?? null,
     lowerBetter: !!spec.lowerBetter,
     pickup: !!spec.pickup,
     groups,
